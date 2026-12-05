@@ -159,9 +159,9 @@ describe("Runtime", () => {
     expect(startSpan).toHaveBeenCalledOnce()
     const next = await opened.value.runPromise(getRuntimeState())
     if (next._tag !== "Ok") throw next
-    expect(next.value.currentSpan).toBeUndefined()
-    expect(next.value.operations).toEqual([])
-    expect(next.value.timings).toEqual([])
+    expect(next.value.trace.current).toBeUndefined()
+    expect(next.value.operation.frames).toEqual([])
+    expect(next.value.log.timings).toEqual([])
     expect(next.value.interruptionMask).toBe(0)
     await opened.value.close()
   })

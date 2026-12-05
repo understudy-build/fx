@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest"
 
 import { Exit } from "../../exit/index.ts"
-import { Fx, Layer, Log, Provide, Trace } from "../../index.ts"
+import { Fiber, Fx, Layer, Log, Provide, Trace } from "../../index.ts"
 import * as Operation from "../operation.ts"
 
 describe("Operation", () => {
@@ -92,6 +92,30 @@ describe("Operation", () => {
       "child.operation.Started",
       "child.operation.Completed",
       "parent.operation.Completed",
+    ])
+  })
+
+  it("reports an operation in a forked fiber to the parent's observers once", async () => {
+    const events: Operation.Event[] = []
+    const observers = Operation.observerLayer({
+      observe: (event) => {
+        events.push(event)
+      },
+    })
+    // oxlint-disable-next-line require-yield -- The forked lifecycle boundary is the behavior under test.
+    const child = Fx.gen("child.operation")(function* () {
+      return "child"
+    })
+    const parent = Fx.gen("parent.operation")(function* () {
+      return yield* Fiber.join(yield* Fx.fork(child))
+    })
+
+    expect(await Fx.runPromise(Provide.layers(observers)(parent))).toEqual(Exit.ok("child"))
+    expect(events).toMatchObject([
+      { _tag: "Started", operation: "parent.operation" },
+      { _tag: "Started", operation: "child.operation" },
+      { _tag: "Completed", operation: "child.operation" },
+      { _tag: "Completed", operation: "parent.operation" },
     ])
   })
 

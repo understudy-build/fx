@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { Exit } from "../../exit/index.ts"
+import { Fiber } from "../../fiber/index.ts"
 import { pipe } from "../../functions/index.ts"
 import { Fx } from "../../fx/index.ts"
 import { Provide } from "../../provide/index.ts"
@@ -210,5 +211,32 @@ describe("Trace", () => {
 
     expect(exit._tag).toBe("Ok")
     expect(tracer.spans[0]).toMatchObject({ attributes: {}, events: [], exit: { _tag: "Ok" } })
+  })
+
+  it("parents a forked fiber's spans under the current span without giving it the parent's span", async () => {
+    const tracer = Trace.memory()
+    const program = Trace.withAttributes({ tenant: "alpha" })(
+      Trace.span(
+        "parent",
+        Fx.gen(function* () {
+          const child = yield* Fx.fork(
+            Fx.gen(function* () {
+              yield* Trace.set({ writtenByChild: true })
+              yield* Trace.event("child.event")
+              yield* Trace.span("child", Fx.ok(undefined))
+              return yield* Trace.current()
+            }),
+          )
+          return yield* Fiber.join(child)
+        }),
+      ),
+    )
+
+    const exit = await Fx.runPromise(Provide.layers(Trace.layer(tracer))(program))
+
+    expect(exit).toEqual(Exit.ok(undefined))
+    const [parent, child] = tracer.spans
+    expect(parent).toMatchObject({ name: "parent", attributes: { tenant: "alpha" }, events: [], exit: { _tag: "Ok" } })
+    expect(child).toMatchObject({ name: "child", parent: parent?.context, attributes: { tenant: "alpha" } })
   })
 })

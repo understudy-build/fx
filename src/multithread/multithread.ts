@@ -47,6 +47,7 @@ import type { Any } from "../schema/schema.types.ts"
 import { Tag as ScopeTag } from "../scope/scope.ts"
 import type * as Scope from "../scope/scope.ts"
 import * as Service from "../service/service.ts"
+import type { SpanContext } from "../trace/trace.ts"
 import { AllFailedError, ConflictError, PoolError, UnavailableError, WorkerError } from "./multithread.errors.ts"
 import type {
   ErrorInput,
@@ -307,30 +308,16 @@ return async function (__std_envelope, __std_moved) {
   return built
 }
 
-const isSpanContext = (
-  value: unknown,
-): value is { readonly traceId: string; readonly spanId: string; readonly traceFlags?: number } =>
-  typeof value === "object" &&
-  value !== null &&
-  "traceId" in value &&
-  typeof value.traceId === "string" &&
-  "spanId" in value &&
-  typeof value.spanId === "string"
-
-const traceOf = (span: unknown): Snapshot["trace"] => {
-  const context = typeof span === "object" && span !== null && "context" in span ? span.context : span
-  if (!isSpanContext(context)) return undefined
-  return {
-    traceId: context.traceId,
-    spanId: context.spanId,
-    ...(context.traceFlags === undefined ? {} : { traceFlags: context.traceFlags }),
-  }
+const traceOf = (context: SpanContext | undefined): Snapshot["trace"] => {
+  if (context === undefined) return undefined
+  const { traceId, spanId, traceFlags } = context
+  return { traceId, spanId, ...(traceFlags === undefined ? {} : { traceFlags }) }
 }
 
 const snapshot = (state: RuntimeState): Snapshot => ({
   fiberId: state.fiberId,
-  logFields: { ...state.logFields },
-  trace: traceOf(state.currentSpan),
+  logFields: { ...state.log.fields },
+  trace: traceOf(state.trace.current?.context),
 })
 
 /**

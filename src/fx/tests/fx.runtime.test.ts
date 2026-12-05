@@ -31,14 +31,11 @@ describe("Fx runtime state", () => {
     const nested = withRuntimeState(
       Fx.gen(function* () {
         const state = yield* getRuntimeState()
-        return state.logFields["requestId"]
+        return state.log.fields["requestId"]
       }),
       (state) => ({
         ...state,
-        logFields: {
-          ...state.logFields,
-          requestId: "req-1",
-        },
+        log: { ...state.log, fields: { ...state.log.fields, requestId: "req-1" } },
       }),
     )
 
@@ -48,9 +45,9 @@ describe("Fx runtime state", () => {
       const after = yield* getRuntimeState()
 
       return {
-        before: before.logFields["requestId"],
+        before: before.log.fields["requestId"],
         inside,
-        after: after.logFields["requestId"],
+        after: after.log.fields["requestId"],
       }
     })
 
@@ -74,10 +71,7 @@ describe("Fx runtime state", () => {
       }),
       (state) => ({
         ...state,
-        logFields: {
-          ...state.logFields,
-          requestId: "req-1",
-        },
+        log: { ...state.log, fields: { ...state.log.fields, requestId: "req-1" } },
       }),
     )
 
