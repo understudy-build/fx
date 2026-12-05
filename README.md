@@ -1,12 +1,10 @@
 # @understudy-build/fx
 
-`@understudy-build/fx` is a small functional toolkit for TypeScript applications. Its core is a single-color typed effect system, two-way schemas for runtime boundaries, and immutable domain values with explicit failure states.
+`@understudy-build/fx` is a small functional toolkit for TypeScript applications. Its core is a typed effect system, extremely inspired by [Effect.ts](https://effect.website) and built to tinker with its concepts and patterns.
 
 ```bash
 pnpm add @understudy-build/fx
 ```
-
-Import namespaces from the package root, or use subpath imports such as `@understudy-build/fx/fx` when you want a narrower module boundary.
 
 ## Effect system
 
@@ -16,7 +14,7 @@ Import namespaces from the package root, or use subpath imports such as `@unders
 - fails with a typed domain error `E`
 - requires services identified by `R`
 
-Building an `Fx` does not run it. Every workflow has the same `Fx` type and composes through ordinary generators, whether it later suspends on a promise or stays synchronous. Provide every requirement, then choose an explicit terminal: `Fx.runSync` returns an `Exit` immediately and defects if the workflow reaches asynchronous work; `Fx.runPromise` can execute any `Fx` and returns `Promise<Exit>`.
+Building an `Fx` does not run it. Provide every requirement, then run it with `Fx.runSync` or `Fx.runPromise`; both return an `Exit`.
 
 ```text
 Fx.gen builds Fx<A, E, R>
@@ -37,7 +35,7 @@ The next sections build one feature, reading a folder that belongs to a team, fr
 
 ### Turn I/O into typed effects
 
-Workflows receive domain values, not raw input. Route parameters and bodies are decoded before a workflow runs; see [Schema](#schema). Each ID schema owns its validation rule once, and its brand prevents a `UserId` from being passed where a `FolderId` is expected.
+Workflows receive domain values decoded at the edge (see [Schema](#schema)), and branded IDs keep a `UserId` from passing as a `FolderId`.
 
 `Fx.tryPromise` lifts a promise and maps its rejection to a domain error. Yielding a tagged error stops the workflow and adds that error to its type.
 
@@ -80,11 +78,11 @@ const isMember = Fx.gen(function* (userId: UserId, teamId: TeamId) {
 })
 ```
 
-`getFolderById` has type `(folderId: FolderId) => Fx<Folder, DatabaseFailed | FolderNotFound>`. A generator with parameters becomes a reusable factory. `Data.TaggedError` creates native `Error` instances with a stable `_tag`, payload, and stack; the tag is what callers match on later. The error's `message` is the payload's `message`, or the tag when the payload has none. A payload `cause`, like the one `DatabaseFailed` carries, becomes the native `Error` cause and its stack is appended under an indented `Caused by:` line, so a logged `DatabaseFailed` shows the driver error behind it. `JSON.stringify(error)` keeps the tag, name, message, stack, payload and the whole cause chain. `FolderNotFound.is(value)` checks for one error class and `Data.TaggedError.is(value)` for any tagged error. A payload may not declare `_tag`, `name` or `toJSON`. Use `Fx.promise` when rejection is a bug rather than an expected failure: it becomes a defect instead of a typed error. Both promise adapters receive an `AbortSignal`; pass it to APIs that support cancellation.
+A generator with parameters becomes a reusable factory such as `getFolderById`. `Data.TaggedError` builds native errors with a stable `_tag` to match on, and keeps their message, cause and stack.
 
 ### Compose services into a workflow
 
-Group the effects of one domain behind a service tag. The tag's key is the service identity: two tags with the same key are the same service, so libraries should namespace theirs (`"@acme/db/Pool"`). Service methods return `Fx`, so callers keep their error channels.
+Group a domain's effects behind a service tag. Its key is the service identity, so libraries should namespace it (`"@acme/db/Pool"`).
 
 ```ts
 import { Layer, Service } from "@understudy-build/fx"
@@ -109,9 +107,9 @@ const readFolder = Fx.gen(function* (folderId: FolderId) {
 })
 ```
 
-Yielding a tag returns its implementation and adds its key to the requirements. `readFolder` has type `Fx<Folder, DatabaseFailed | FolderNotFound | NotAMember, "CurrentActor" | "Folders" | "Teams">`: the compiler collects every failure and every service from the generator body. To name a requirement in a signature, write `type Folders = Service.Key<typeof Folders>`. Nothing here knows about the database, HTTP, or the authenticated user; `CurrentActor` is a request-scoped service that the edge provides per call.
+Yielding a tag returns its implementation and adds its key to the requirements, so the compiler collects every error and service `readFolder` needs. `CurrentActor` is request-scoped: the edge provides it per call.
 
-Use `Layer.ok` for a fixed service and `Layer.fx` when construction is itself an effect that may need other services. When construction opens a resource, build it with `Fx.acquireRelease`. `Layer.fx` hands the builder the scope of the graph run, so the release runs once the program that used the service finishes, whether it succeeded, failed, or was interrupted:
+Use `Layer.ok` for a fixed service and `Layer.fx` when building it is an effect. A resource built with `Fx.acquireRelease` is released when the program finishes, however it ends:
 
 ```ts
 const DbLive = Layer.fx(
@@ -122,7 +120,7 @@ const DbLive = Layer.fx(
 
 Acquisition and registration of the release are uninterruptible, so an opened connection is always closed.
 
-`Layer.merge` builds its members in argument order. When one layer must build after a whole graph and release before it, such as a server that must drain while its database is still open, give it that graph with `Layer.provide`. The result provides only the outer layer's outputs:
+When a layer must build after a whole graph and release before it, like a server that drains while its database stays open, use `Layer.provide`:
 
 ```ts
 const ServerLive = pipe(Node.serve(app, { port: 4000 }), Layer.provide(AppLive))
@@ -132,7 +130,7 @@ const ServerLive = pipe(Node.serve(app, { port: 4000 }), Layer.provide(AppLive))
 
 Provide the layers, run, and translate every outcome. `Provide.layers` resolves the graph by service key, regardless of layer order, and the terminal only accepts an effect whose requirements have all been provided.
 
-A named operation creates a trace span, timing, and shared log fields. Nested operations inherit their parent span and fields. Install loggers at the edge with the other layers. `Log.json()` and `Log.text()` write `info` and above; pass `{ level: "debug" }` to include `fx.operation.started` and other debug events.
+A named operation opens a trace span with log fields that nested operations inherit. Install loggers at the edge with the other layers.
 
 ```ts
 import { Exit, Log, Provide, pipe } from "@understudy-build/fx"
@@ -169,9 +167,9 @@ async function handleGetFolder(folderId: FolderId, userId: UserId): Promise<Resp
 }
 ```
 
-Match every `Exit` at the edge, then every domain error inside `Err`. `Exit.match`, `Result.match`, and `Option.match` pass each handler the payload (`value`, `error`, `defect`, `fiberId`); `Data.match` on a tagged union passes the whole variant. Adding an error to the workflow makes this translation incomplete until it has a handler. Keep defects observable without exposing their contents to clients. Interruption is a separate runtime outcome, not a business error.
+Match every `Exit` at the edge, then every domain error inside `Err`, so a new error fails the build until it has a handler. Interruption is a runtime outcome, not a business error.
 
-To recover from some errors and keep the rest, use `Data.matchPartial` inside `Result.orElse`. Handled tags leave the error type; a variant without a handler comes back as `Result.err(variant)`. Handler keys must name variants of the union.
+To recover from some errors and keep the rest, use `Data.matchPartial` inside `Result.orElse`. Handled tags leave the error type.
 
 ```ts
 const folder = Result.orElse(cached, (error) =>
@@ -181,11 +179,11 @@ const folder = Result.orElse(cached, (error) =>
 // folder: Result<Folder, NotAMember>
 ```
 
-For a tagged union that is not an error, pass a third argument to receive the unhandled variants: `Data.matchPartial(state, { Loading: () => spinner }, (rest) => rest)` returns `spinner` or the other variants as they are. Write the handlers as an object literal: an object typed with only optional keys counts every key as handled.
+For a tagged union that is not an error, a third argument receives the unhandled variants.
 
-Use `Fx.gen("folders.get")` when only a name is needed. The object form also accepts static `fields`. Use `Log.withFields` or `Trace.span` to wrap an existing effect. Name a merged graph with `Layer.merge` when the application reuses it; `Provide.layers` also accepts several layers directly. Inputs the layers do not provide themselves stay on the result as requirements, so an outer `Provide.service` or `Provide.layers` can supply them: `pipe(workflow, Provide.layers(ConfigFromPort), Provide.service(Port, 8080))`.
+`Fx.gen("folders.get")` names an operation without fields, and `Log.withFields` or `Trace.span` wrap an existing effect. Requirements the layers don't provide stay on the result for an outer `Provide` to supply.
 
-Without a tracer, spans still carry trace and span ids, so log events correlate. To export spans, implement `Trace.Tracer` and add `Trace.layer(tracer)` to the graph. In tests, `Trace.memory()` records each span's parent, attributes, events, and exit in `tracer.spans`. A span parents to the current span by default; pass `Trace.span(name, { parent })` with a remote `SpanContext` to continue an incoming trace, or `parent: "none"` to start a new one. `Trace.set(attributes)` sets attributes on the current span only, and `Trace.withAttributes` scopes attributes inherited by every span opened inside it.
+Spans carry trace and span ids even without a tracer, so logs correlate. Add `Trace.layer(tracer)` to export them, or `Trace.memory()` to inspect them in tests.
 
 ### Add request fields after resolving a service
 
@@ -204,9 +202,9 @@ const CurrentActorLive = (userId: UserId) =>
 
 `getFolder` now includes `userId` alongside `folderId` on its explicit logs and both `fx.operation.started` and `fx.operation.completed`.
 
-Annotations shallow-merge into the current runtime fields; later annotations win. Explicit event fields and nested operation fields override inherited fields. Leaving a runtime scope such as `Log.withFields` restores the previous fields on success, typed failure, defect, or interruption. Child fibers inherit a snapshot at fork time and cannot change their parent's fields.
+Annotations merge into the current fields and are restored when the scope exits, however it ends. Child fibers get a snapshot and cannot change their parent's fields.
 
-Operation lifecycle events snapshot fields at operation start. Annotate before starting the workflow to include the fields on both events; annotating inside the workflow affects later explicit logs and new nested operations.
+Lifecycle events snapshot fields when the operation starts, so annotate before it starts to include them on both events.
 
 ### Replace a service in tests
 
@@ -237,7 +235,7 @@ it("refuses a folder from a team the actor does not belong to", () => {
 
 ### Keep one runtime for the application
 
-`Runtime.open` builds the shared graph once. Each run gets its own fiber, log fields, spans, cancellation, and finalizers. Shared loggers, tracers, and services remain available until `close` finishes. Request-scoped layers are still provided per run.
+`Runtime.open` builds the shared graph once, and each run gets its own fiber, log fields, spans and cancellation. Request-scoped layers are still provided per run.
 
 ```ts
 import { Runtime } from "@understudy-build/fx"
@@ -254,7 +252,7 @@ function runGetFolder(folderId: FolderId, userId: UserId, signal: AbortSignal) {
 await runtime.close({ drain: "10 seconds" })
 ```
 
-`runFork` returns the existing Fiber handle and remains owned by the runtime even if the caller drops it. `close({ drain: "10 seconds" })` admits executions throughout that grace period, then interrupts pending roots and awaits their cleanup before releasing shared resources. Cleanup can outlast the grace period. Later close calls join the first; executions submitted after the deadline return Interrupted without running.
+The runtime owns every fiber it starts. `close({ drain })` lets running work finish within the grace period, interrupts the rest, then releases shared resources.
 
 ### Effect constructors
 
@@ -275,11 +273,11 @@ await runtime.close({ drain: "10 seconds" })
 | `Fx.fromExit(exit)`                            | Replay a captured exit into the effect channel.                        |
 | `Fx.retry(fx, schedule)`                       | Retry typed failures with an interruptible delay.                      |
 
-The `Exit` module exposes constructors, guards, and matching helpers such as `Exit.ok`, `Exit.isErr`, and `Exit.match`. Yielding a `Result` inside `Fx.gen` also works: `Result.err` short-circuits like `Fx.err`, which is how a `Schema.decode` result enters a workflow.
+Yielding a `Result` inside `Fx.gen` works too: `Result.err` short-circuits like `Fx.err`, which is how a `Schema.decode` result enters a workflow.
 
 ### Fibers and cancellation
 
-`Fx.runSync` and `Fx.runPromise` execute on a root fiber. `Fx.runFork` returns that fiber immediately. `Fx.runPromise(fx, { signal })` interrupts the run when the signal aborts and resolves `Interrupted` after finalizers finish; an already aborted signal never starts it. Inside an effect, `Fx.fork` creates an owned child and `Fx.forkDetached` creates an externally owned fiber.
+Every run executes on a root fiber, and `Fx.runPromise(fx, { signal })` interrupts it when the signal aborts. Inside an effect, `Fx.fork` creates an owned child and `Fx.forkDetached` an externally owned fiber.
 
 ```text
 Root fiber -- fork ----------> owned child
@@ -289,9 +287,9 @@ Root fiber -- fork ----------> owned child
 Root fiber -- forkDetached --> detached fiber <-- await or interrupt -- caller / supervisor
 ```
 
-Use `Fiber.join` when a child failure should re-enter the current error channel, and `Fiber.await` when you need its complete `Exit`. Prefer `fork`; use `forkDetached` only when another lifecycle owner will always await or interrupt it. `Fiber.interrupt` requests cancellation and waits for completion. Pending interruption is observed at `Fx.yieldNow` and interruptible async operations.
+`Fiber.join` re-raises a child's failure and `Fiber.await` returns its full `Exit`. Prefer `fork` unless another owner will always await or interrupt the fiber.
 
-All three Fiber waits observe interruption of the waiting fiber. Interrupting an `await` or `join` waiter leaves a detached target running. The wait reports the waiter's interruption; if the target finishes first, `join` replays its `Exit`.
+Interrupting a waiter leaves a detached target running.
 
 Own cleanup inside the workflow. This download keeps one controller alive across both the request and body consumption. A typed failure, defect, or interruption closes the generator and runs its `finally` block.
 
@@ -317,7 +315,7 @@ const download = Fx.gen(function* (url: string) {
 })
 ```
 
-Interruption is masked during finalization so cleanup can finish. A failure in `finally` becomes a `FinalizationDefect` carrying the original exit. Use `Fx.ensuring` to attach cleanup to an existing effect, and `Fx.acquireUseRelease(acquire, { use, release })` when the resource lives only for one use:
+Cleanup runs with interruption masked, and a failing `finally` becomes a `FinalizationDefect`. For a resource used once, `Fx.acquireUseRelease` pairs it with its release:
 
 ```ts
 const rows = Fx.acquireUseRelease(connect, {
@@ -328,7 +326,7 @@ const rows = Fx.acquireUseRelease(connect, {
 
 ## Schema
 
-`Schema` decodes untrusted values at runtime boundaries. Fx owns its schemas, so you need no schema library. A `Schema<T, E>` decodes an `E` wire value into a `T` and encodes a `T` back into an `E`. For most schemas the two sides are the same type; `Schema.date()` is a `Schema<Date, string>`. Validation is pure and synchronous.
+`Schema` decodes untrusted values at runtime boundaries and encodes them back, with no schema library needed. A `Schema<T, E>` maps an `E` wire value to a `T`, like `Schema.date()` from a string to a `Date`.
 
 ### Decode at a boundary
 
@@ -352,7 +350,7 @@ const response = Result.match(Schema.decode(Page, query), {
 })
 ```
 
-A missing `limit` decodes to 20. `Schema.Type<typeof Page>` is `{ readonly limit: number }` and `Schema.Encoded<typeof Page>` is `{ readonly limit?: number }`. Every function takes the schema first and returns a reusable function when you omit the value, so `Schema.decode(Page)` is a decoder you can keep.
+Absent optional keys take their default. Every function takes the schema first and returns a reusable function when you omit the value, so `Schema.decode(Page)` is a decoder.
 
 `Schema.Error` (`_tag: "SchemaError"`) lists every issue, each with its `path`. Issues are data. They never hold the rejected value, so they are safe to return in a 400 body or to log:
 
@@ -391,7 +389,7 @@ const UserUpdate = Schema.partial(Schema.omit(User, ["id", "createdAt"]))
 - Other steps: `transform`, `brand` and `meta`.
 - `pick`, `omit` and `partial` build new objects from an object's fields.
 
-`object` strips keys it does not declare; pass `{ unknown: "reject" }` to report them, and `pick` and `omit` keep that choice. `optional` means the key may be absent; it does not accept `undefined`. With `{ default }`, decoding fills an absent key and `encode` writes it back. `partial` drops defaults, because an absent key in an update means "leave it unchanged". `number()` rejects `NaN` and `±Infinity`. `Schema.brand("Email")` brands the decoded type without changing the value.
+`object` strips undeclared keys unless you pass `{ unknown: "reject" }`, and `optional` means the key may be absent, not `undefined`. Brands change the type, not the value.
 
 ### Transform and encode
 
@@ -408,7 +406,7 @@ Schema.decode(Cents, 12.5) // Ok(1250)
 Schema.encode(Cents, 1250) // Ok(12.5)
 ```
 
-`Schema.encode(schema, value)` validates the typed value with the same checks before converting it, so a value built with a cast cannot reach the wire. `Schema.date()` decodes an RFC 3339 date-time into a `Date` and encodes with `toISOString()`. `Schema.json(schema)` decodes JSON text through `schema`, which suits persisted strings such as `localStorage` entries.
+`Schema.encode` runs the same checks before converting, so a value built with a cast cannot reach the wire. `Schema.json(schema)` decodes JSON text such as `localStorage` entries.
 
 ### Unions, tagged values and structs
 
@@ -433,9 +431,9 @@ const paymentLabel = (input: unknown) =>
   })
 ```
 
-When every variant is an object with a literal key holding distinct values, such as `_tag` here or a `type` field, `union` dispatches on that key and reports issues from the matching variant only. Otherwise it tries variants in order and the first match wins.
+`union` dispatches on a shared literal key such as `_tag` when every variant has one. Otherwise the first matching variant wins.
 
-Call a tagged schema with typed fields to build a value: `Card({ last4: "4242" })` returns the same `Result` as `decode`. `Card.equals(a, b)` and `Card.hash(value)` compare tagged values structurally. `Schema.struct(fields)` decodes to a frozen value without a tag, whose own `equals()` and `hash()` compare structurally:
+A tagged schema is also a constructor, `Card({ last4: "4242" })`, and its values compare structurally. `Schema.struct` does the same without a tag:
 
 ```ts
 const Filters = Schema.struct({ query: Schema.string(), page: Schema.pipe(Schema.number(), Schema.min(1)) })
@@ -456,11 +454,11 @@ const FolderNotFoundSchema = Schema.error(FolderNotFound, { folderId: FolderId }
 
 ### Guards
 
-`Schema.is(schema, value)` checks a value in place. `Schema.refine(schema)` keeps the value's existing shape through higher-order APIs such as `items.filter(Schema.refine(Admin))`. Guards never run transforms, so they only accept schemas whose decoded type is their encoded type: `Schema.is(Schema.date(), value)` fails to type-check. For `struct` and `tagged` schemas, `is` also requires the value to be a Data value already.
+`Schema.is` checks a value in place and `Schema.refine` returns a guard for APIs like `items.filter`. Guards never run transforms, so they reject schemas whose decoded and encoded types differ.
 
 ### JSON Schema and string-encoded input
 
-`Schema.jsonSchema(schema)` describes the wire side as JSON Schema 2020-12, the dialect OpenAPI 3.1 uses. Checks map to keywords (`minLength`, `format: "email"`, `minimum`, `type: "integer"`), and `Schema.meta({ title, description, examples })` adds annotations. Brands, transforms and custom checks emit nothing, and checks after a transform describe the decoded side, so they are left out.
+`Schema.jsonSchema(schema)` describes the wire side as JSON Schema 2020-12, the OpenAPI 3.1 dialect. `Schema.meta` adds titles, descriptions and examples.
 
 `Schema.coerce(schema, raw)` prepares query strings, path parameters and headers for `decode`:
 
@@ -473,11 +471,11 @@ const FolderNotFoundSchema = Schema.error(FolderNotFound, { folderId: FolderId }
 
 ### Standard Schema
 
-Schemas built with `Schema` implement [Standard Schema](https://standardschema.dev/) with English issue messages, so libraries that accept Standard Schemas can consume them. Functions in this package accept only `Schema` values.
+Schemas implement [Standard Schema](https://standardschema.dev/), so libraries that accept Standard Schemas can use them.
 
 ## HTTP
 
-`@understudy-build/fx/http` exports three namespaces: `Client` sends requests, `Server` serves routes as a fetch handler, and `Api` shares endpoint contracts between them. It imports nothing from `node:`, so it runs on Node, Bun, Deno, Workers and in the browser. `@understudy-build/fx/http/node` listens on Node.
+`@understudy-build/fx/http` has three namespaces: `Client` sends requests, `Server` serves routes, and `Api` shares contracts between them. It runs on any fetch host, and `@understudy-build/fx/http/node` listens on Node.
 
 ### Send requests
 
@@ -538,15 +536,15 @@ const app = pipe(
 const fetch = Server.handler(app, runtime) // (request: Request) => Promise<Response>
 ```
 
-- `Server.params(schema, params)` checks the schema's keys against the template. `Server.query`, `Server.headers` and `Server.params` coerce string values first, and a repeated query key becomes an array. `Server.body(schema, { limit })` reads JSON within 1 MiB by default; `Server.text()` reads the same cached bytes, for webhook signatures.
+- `Server.params`, `Server.query`, `Server.headers` and `Server.body` decode request parts, coercing string values first.
 - Middleware is any function from an app to an app. `Server.use(middleware, routes)` wraps each route; `Provide.layers(...)` is one, so a request layer removes its services from the routes' requirements.
 - `Server.router` matches static segments before params, runs `GET` for `HEAD`, and opens a server span named `{method} {template}` that continues an incoming `traceparent`.
-- `Server.respond` needs a handler for every error tag. The built-in failures answer by default: `InvalidRequest` 400, `RouteNotFound` 404, `MethodNotAllowed` 405 with `Allow`, `PayloadTooLarge` 413, `UnsupportedMediaType` 415.
-- `Server.handler` accepts only an app that cannot fail and a runtime that provides its services. It echoes or generates `x-request-id`, writes one `http.request.completed` line, answers a defect with 500 and an interruption with 503.
+- `Server.respond` needs a handler for every error tag. Built-in failures such as `RouteNotFound` answer with their usual status.
+- `Server.handler` accepts only an app that cannot fail. It sets `x-request-id`, logs each request, and answers a defect with 500 and an interruption with 503.
 
 ### Listen on Node
 
-`Node.serve` is a layer. It takes the same app as `Server.handler`, so the `Server.cors` wrapper above answers preflights on Node too. `Layer.provide` builds the app's services first and releases them after the server:
+`Node.serve` is a layer that serves the same app. `Layer.provide` builds the app's services first and releases them after the server:
 
 ```ts
 import { Node } from "@understudy-build/fx/http/node"
@@ -556,7 +554,7 @@ if (opened._tag !== "Ok") throw new Error("Startup failed", { cause: opened })
 process.once("SIGTERM", () => void opened.value.close())
 ```
 
-Closing the runtime stops accepting, lets in-flight requests finish within `drain`, interrupts the rest so they answer 503, then closes the listener. `Node.Address` holds the bound port; `port: 0` lets the OS pick. A port already taken fails `Runtime.open` with `ListenError`.
+Closing the runtime stops accepting, lets in-flight requests finish within `drain`, then closes the listener. `port: 0` lets the OS pick, and `Node.Address` holds the bound port.
 
 ### Share contracts
 
@@ -580,7 +578,7 @@ const folder = Api.call(getFolder, { params: { folderId } })
 const document = Api.openapi([getFolder], { info: { title: "Planner API", version: "1.0.0" } })
 ```
 
-- A listed error answers with its status and schema, even when middleware raised it, and `Api.call` decodes it back into the same tagged error. An error the contract does not list goes to `Server.respond`, and the client sees `StatusError`.
+- A listed error answers with its status and schema, and `Api.call` decodes it back into the same tagged error. Unlisted errors go to `Server.respond`.
 - `Server.router` rejects a contract that lists an error neither its handler nor its middleware raises.
 - A contract owns its full path, because the client sends requests to it, so `Server.prefix` refuses contract routes.
 
@@ -610,7 +608,7 @@ const parseContact = (form: FormData) =>
   })
 ```
 
-Use `Brand.nominal` when construction is trusted or validation varies by boundary; `refine` creates a boundary-specific parser. Use `Brand.refined` when one schema owns the canonical invariant. The schema's decoded type must be its encoded type. The returned helper owns `parse`, `is`, and `expect`, and `.schema` is the branded schema to use as an object field. Both helpers name their unchecked cast `unsafeMake`; use it only for values a trusted boundary already validated. Failed validation returns a `Brand.BrandError`, a tagged error carrying the rejected `value`, the first issue's English `message`, and every `Schema.Issue`.
+Use `Brand.nominal` when a trusted boundary constructs the value, and `Brand.refined` when one schema owns the invariant. `unsafeMake` skips validation, so keep it for values already validated.
 
 Use `Data` when runtime values also need immutability, structural equality, hashing, or a discriminator.
 
@@ -624,7 +622,7 @@ const User = Data.tagged("User")<{ readonly id: string; readonly name: string }>
 const ada = User({ id: "user_123", name: "Ada" })
 ```
 
-`Data.struct`, `Data.tagged`, `Data.tuple`, and `Data.array` recursively copy and freeze plain structural data. They do not validate untrusted input; use their `Schema` counterparts at runtime boundaries. Unsupported prototypes, functions, symbols, accessors, or cycles raise `Data.ContractError`.
+`Data` values are recursively copied and frozen. They do not validate input, so use their `Schema` counterparts at boundaries.
 
 ## Functional utilities
 
@@ -657,11 +655,11 @@ const searchLabel = flow(
 
 `pipe(value, ...steps)` sends one value through a pipeline. `flow(...steps)` creates a reusable function. Most collection and sum-type helpers support both data-first calls and data-last calls designed for `pipe`.
 
-Utility callbacks are synchronous. Promise values returned from mapping functions remain ordinary values, while chaining and tap callbacks reject Promise-returning functions. Use explicit Promise composition or `Fx` when operations must suspend.
+Utility callbacks are synchronous. Use `Fx` when an operation must suspend.
 
-Convert between the two at the point where absence becomes an error: `Option.toResult(option, { onNone })`, `Result.fromNullable(value, { onNull })`, and `Result.toOption(result)`. Every `match` returns the union of its handler return types. `filter` narrows with a type guard, and `unwrapOr(container, undefined)` widens the result to `A | undefined`.
+Convert between the two where absence becomes an error, with `Option.toResult`, `Result.fromNullable` and `Result.toOption`.
 
-`Result.fromTry(fn)` turns a throw into an `Err` holding a `Result.ThrownError`, a tagged error whose `cause` is the thrown value as it was thrown and whose `message` is the thrown `Error`'s message, or a description of any other thrown value. Pass `{ try, catch }` to map the throw to a domain error instead. A `catch` handler that throws is a bug: the throw escapes `fromTry`, and becomes a defect inside `Fx`.
+`Result.fromTry(fn)` turns a throw into an `Err` whose `Result.ThrownError` keeps the thrown value as its `cause`. Pass `{ try, catch }` to map it to a domain error.
 
 ```ts
 import { Result } from "@understudy-build/fx"
@@ -693,7 +691,7 @@ Use `Order.string` for deterministic code-point ordering and `Order.locale` for 
 
 ### Duration and Schedule
 
-`Duration` is a finite, non-negative number of milliseconds behind a brand, so no consumer has to reject a negative delay. Use unit constructors such as `Duration.seconds(5)` for literals in code; they throw `Duration.InvalidError` on a negative or non-finite value. Decode input you do not control with `Duration.from`, which returns a `Result` instead of throwing:
+`Duration` is a branded, finite, non-negative number of milliseconds. Use constructors such as `Duration.seconds(5)` in code, and `Duration.from` for input, which returns a `Result`:
 
 ```ts
 import { Duration, Result } from "@understudy-build/fx"
@@ -737,9 +735,9 @@ const pollStatus = Fx.gen(function* (url: string) {
 })
 ```
 
-This retries network rejection, not HTTP errors or invalid payloads. `Fx.retry` retries every typed `Err` in the effect it wraps; keep validation and permanent domain failures outside that effect. Defects and interruptions are never retried, and pending delays are interruptible.
+This retries network failures only, so keep validation and permanent failures outside the effect `Fx.retry` wraps. Defects and interruptions are never retried.
 
-`retries` counts attempts after the first one, so `retries: 3` runs at most four. `Schedule.retries(n)` retries immediately; `Schedule.fixed({ retries, delay })` uses a constant delay. Avoid retrying writes unless the remote operation provides an idempotency contract.
+`retries` counts attempts after the first, so `retries: 3` runs at most four. Avoid retrying writes unless the remote operation is idempotent.
 
 ### Queue
 
@@ -766,7 +764,7 @@ async function uploadFiles(files: readonly File[]) {
 }
 ```
 
-Each upload has a settled result, so one failure does not hide successful uploads. Past `capacity` waiting tasks, `enqueue` waits for room. `close()` refuses new tasks and finishes accepted ones; `abort(reason)` rejects waiting tasks with `Queue.AbortedError` and aborts running tasks' signals. Both resolve once nothing runs. `queue.state` reports `Open`, `Paused`, `Closing`, `Aborting`, or `Closed`, and `queue.running` and `queue.waiting` count tasks.
+Each upload settles on its own, so one failure does not hide the others. `close()` finishes accepted tasks and `abort(reason)` cancels them.
 
 ### Predicates
 
@@ -781,7 +779,7 @@ const canPublish = Predicate.and<{ readonly role: string; readonly suspended: bo
 )
 ```
 
-The main combinators are `not`, `and`, and `or`; `every`, `any`, and `noneOf` lift an element predicate to arrays. Pass type guards to `and`, `or`, or `not` and the result is a type guard: `Predicate.or(isString, isNumber)` narrows to `string | number`. `contains` ignores case by default; pass `{ case: "sensitive" }` for exact substring matching.
+Combine predicates with `not`, `and` and `or`. Type guards stay type guards, so `Predicate.or(isString, isNumber)` narrows to `string | number`.
 
 ### Multithreading
 
@@ -791,7 +789,7 @@ The main combinators are `not`, `and`, and `or`; `every`, `any`, and `noneOf` li
 pnpm add multithreading
 ```
 
-`Multithread.fn` turns a worker body into a task, `(input) => Fx`. Each run of that `Fx` starts fresh work in a worker, so `Fx.retry` re-runs it. Tasks require the `Multithread.Pool` service; `Multithread.layer` provides it for its scope and shuts the pool down when the last scope using it closes.
+`Multithread.fn` turns a worker body into a task that returns an `Fx`. `Multithread.layer` provides the worker pool and shuts it down when the last scope using it closes.
 
 ```ts
 import { Fx, Multithread, Provide, Schema } from "@understudy-build/fx"
@@ -814,19 +812,19 @@ const countBatch = (documents: readonly string[]) =>
   Provide.layers(Multithread.layer({ maxWorkers: 4 }))(Fx.forEach(documents, countWords, { concurrency: 4 }))
 ```
 
-The worker runs from its source in another thread: it cannot use outer bindings or imports, and it takes one input plus an optional `ctx`. Return `ctx.fail(data)` for a typed failure; the `error` schema decodes that data on the main thread. A throw, a failure that does not match the schema, or a worker that cannot start fails with `Multithread.WorkerError`.
+The worker body runs in another thread, so it cannot use outer bindings or imports. `ctx.fail(data)` returns a typed failure that the `error` schema decodes.
 
 - `Multithread.map(items, worker, { concurrency })` runs a worker over each item and keeps input order. `concurrency` defaults to the pool's `maxWorkers`.
 - `Multithread.race([a, b])` settles with the first effect to finish and interrupts the rest. `Multithread.firstSuccess([a, b])` waits for the first success and fails with `AllFailedError` if none succeed.
 - Inputs are copied into the worker. `Multithread.transfer(buffer)` moves the buffer instead; the caller's copy is detached.
 - Interrupting the calling fiber returns at once. The worker keeps running until it next checks `ctx.cancelled()`, and its result is discarded.
-- The runtime keeps one pool per process. Layers with the same `maxWorkers` share it; a different value fails with `ConflictError`. A missing `multithreading` package or `SharedArrayBuffer` fails the layer with `UnavailableError`.
+- Layers with the same `maxWorkers` share one pool per process. A missing `multithreading` package fails the layer with `UnavailableError`.
 
 Small jobs may be slower in workers because startup and serialization dominate.
 
 ## Coming from `@nicolastoulemont/std`
 
-This package was published as `@nicolastoulemont/std` up to 0.28.0. Replace `@nicolastoulemont/std` with `@understudy-build/fx` in imports, including subpaths such as `@understudy-build/fx/schema`. The `fastify` adapter is not part of this package.
+This package was published as `@nicolastoulemont/std` up to 0.28.0. Replace that name with `@understudy-build/fx` in imports; the `fastify` adapter is gone.
 
 ## Licence
 
