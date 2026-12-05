@@ -53,6 +53,28 @@
   },
   "overrides": [
     {
+      "files": ["src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*"],
+                "message": "fx runs on any fetch host. Node APIs belong in src/http/node."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/http/node/**", "src/**/tests/**"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
       "files": ["**/*.test.ts", "**/*.spec.ts"],
       "rules": {
         "jest/no-conditional-in-test": "off",
