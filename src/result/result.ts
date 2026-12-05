@@ -32,6 +32,7 @@ import { none, some } from "../option/option.constructors.ts"
 import type { Option } from "../option/option.types.ts"
 import { dual } from "../shared/dual.ts"
 import { err, ok } from "./result.constructors.ts"
+import { ThrownError } from "./result.thrown-error.ts"
 import type {
   FromTryOptions,
   Result as ResultType,
@@ -69,6 +70,22 @@ export type Result<T, E> = ResultType<T, E>
 // ============================================================================
 
 export { err, ok } from "./result.constructors.ts"
+
+export {
+  /**
+   * The error `Result.fromTry` returns when the callback throws and no `catch`
+   * maps it. `cause` is the thrown value, unchanged.
+   *
+   * @example
+   * ```ts
+   * import { Result } from "@understudy-build/fx"
+   *
+   * const parsed = Result.fromTry(() => JSON.parse("{"))
+   * if (Result.isErr(parsed) && Result.ThrownError.is(parsed.error)) console.error(parsed.error.cause)
+   * ```
+   */
+  ThrownError,
+}
 
 // ============================================================================
 // Type Guards
@@ -511,8 +528,11 @@ export const match: ResultMatch = dual(
  * Captures synchronous throws with precise type inference.
  *
  * Can be called with a simple callback or an object with `try` and `catch`:
- * - Simple: `fromTry(() => riskyOp())` — errors are wrapped as `Error`
- * - Object: `fromTry({ try: () => riskyOp(), catch: (e) => mapError(e) })` — custom error mapping
+ * - Simple: `fromTry(() => riskyOp())` fails with a `ThrownError` whose `cause` is the thrown value
+ * - Object: `fromTry({ try: () => riskyOp(), catch: (e) => mapError(e) })` fails with what `catch` returns
+ *
+ * A `catch` handler that throws is a defect: the throw escapes `fromTry`, and
+ * becomes `Exit.Defect` under `Fx.run*`.
  *
  * @param fnOrOptions - Function that might throw, or object with `try` and `catch`
  * @returns A Result with the return value or the caught/mapped error
@@ -523,15 +543,15 @@ export const match: ResultMatch = dual(
  *
  * const parsed = Result.fromTry(() => Number.parseInt("42", 10))
  * // => { _tag: "Ok", value: 42 }
+ *
+ * const invalid = Result.fromTry(() => JSON.parse("{"))
+ * // => { _tag: "Err", error: ThrownError } with error.cause the SyntaxError
  * ```
  */
 /* oxlint-disable no-explicit-any, no-unsafe-type-assertion -- Required for overloaded return type */
 export const fromTry: ResultFromTry = (fnOrOptions: (() => unknown) | FromTryOptions<unknown, unknown>): any => {
   const fn = typeof fnOrOptions === "function" ? fnOrOptions : fnOrOptions.try
-  const catchFn =
-    typeof fnOrOptions === "function"
-      ? (e: unknown) => (e instanceof Error ? e : new Error(String(e)))
-      : fnOrOptions.catch
+  const catchFn = typeof fnOrOptions === "function" ? (cause: unknown) => new ThrownError({ cause }) : fnOrOptions.catch
   const finallyFn = typeof fnOrOptions === "function" ? undefined : fnOrOptions.finally
 
   try {

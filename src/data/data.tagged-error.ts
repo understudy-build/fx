@@ -9,8 +9,10 @@ const OWNED_KEYS: ReadonlySet<string> = new Set(["_tag", "name", "toJSON", "mess
 /**
  * Describe any value as text without throwing: strings as they are, other
  * values as JSON when they have a JSON form, otherwise through `String`.
+ *
+ * @internal
  */
-const describe = (value: unknown): string => {
+export const describe = (value: unknown): string => {
   if (typeof value === "string") return value
   try {
     return JSON.stringify(value) ?? String(value)

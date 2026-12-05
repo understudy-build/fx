@@ -24,3 +24,15 @@ JSON.stringify(error)
 // Before: {"_tag":"QueryFailed","name":"QueryFailed","query":"…","message":"orders lookup failed","cause":{}}
 // After:  {"_tag":"QueryFailed","name":"QueryFailed","message":"orders lookup failed","query":"…","stack":"…","cause":{"name":"Error","message":"connection refused","stack":"…"}}
 ```
+
+`Result.fromTry(fn)` without a `catch` now fails with `Result.ThrownError`, a tagged error whose `cause` is the thrown value as it was thrown and whose `message` is the thrown `Error`'s message (or a description of a thrown non-Error). Before, a thrown `Error` came back as is and anything else became `new Error(String(value))`, losing the original value. The `{ try, catch }` form is unchanged. Match on `"ThrownError"` or check `Result.ThrownError.is(error)`; read the original from `error.cause`.
+
+```ts
+// Before
+const parsed = Result.fromTry(() => JSON.parse(raw)) // Result<any, Error>
+if (Result.isErr(parsed)) parsed.error // the SyntaxError itself
+
+// After
+const parsed = Result.fromTry(() => JSON.parse(raw)) // Result<any, Result.ThrownError>
+if (Result.isErr(parsed)) parsed.error.cause // the SyntaxError
+```

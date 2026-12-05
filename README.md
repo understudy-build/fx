@@ -527,6 +527,15 @@ Utility callbacks are synchronous. Promise values returned from mapping function
 
 Convert between the two at the point where absence becomes an error: `Option.toResult(option, { onNone })`, `Result.fromNullable(value, { onNull })`, and `Result.toOption(result)`. Every `match` returns the union of its handler return types. `filter` narrows with a type guard, and `unwrapOr(container, undefined)` widens the result to `A | undefined`.
 
+`Result.fromTry(fn)` turns a throw into an `Err` holding a `Result.ThrownError`, a tagged error whose `cause` is the thrown value as it was thrown and whose `message` is that value's message. Pass `{ try, catch }` to map the throw to a domain error instead. A `catch` handler that throws is a bug: the throw escapes `fromTry`, and becomes a defect inside `Fx`.
+
+```ts
+import { Result } from "@understudy-build/fx"
+
+const config = Result.fromTry(() => JSON.parse(raw) as unknown)
+// => Result<unknown, Result.ThrownError>; config.error.cause is the SyntaxError
+```
+
 Yielding `Result.err` or `Option.none` inside `Fx.gen` short-circuits into the typed error channel.
 
 ## Other useful utilities
