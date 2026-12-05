@@ -35,6 +35,7 @@ export const decode = Schema.decode(Schema.object({ id: Schema.pipe(Schema.strin
 const ping = Api.get("/ping", { success: Schema.object({ ok: Schema.boolean() }) });
 export const document = Api.openapi([ping], { info: { title: "API", version: "1" } });
 export const call = Api.call(ping);`,
+  node: `import { Node } from "@understudy-build/fx/http/node"; ${http} export const layer = Node.serve(Server.respond(app, {}));`,
 }
 /** @type {Record<string, {bytes: number, external: string[], modules: string[]}>} */
 const reports = {}
@@ -81,6 +82,7 @@ try {
       // The http entry runs on any fetch host: no Node module.
       if (name === "server" || name === "client" || name === "api")
         assert.deepEqual(external, [], `${name} requires an external module`)
+      if (name === "node") assert.ok(external.includes("node:http"), "Node.serve must listen with node:http")
     } finally {
       await bundle.close()
     }
@@ -109,6 +111,25 @@ try {
       "--input-type=module",
       "-e",
       'import { Runtime, Layer } from "@understudy-build/fx"; const opened = await Runtime.open(Layer.merge()); if (opened._tag !== "Ok") throw new Error("startup"); await opened.value.close();',
+    ],
+    { cwd: temporary },
+  )
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import assert from "node:assert/strict";
+      import { Fx, Layer, Runtime } from "@understudy-build/fx";
+      import { Server } from "@understudy-build/fx/http";
+      import { Node } from "@understudy-build/fx/http/node";
+      const app = Server.respond(Server.router([Server.get("/", () => Fx.ok(Server.json({ ok: true })))]), {});
+      const opened = await Runtime.open(Node.serve(app, { host: "127.0.0.1" }));
+      assert.equal(opened._tag, "Ok");
+      const address = await opened.value.runPromise(Fx.gen(function* () { return yield* Node.Address }));
+      const response = await fetch("http://127.0.0.1:" + address.value.port + "/");
+      assert.deepEqual(await response.json(), { ok: true });
+      await opened.value.close();`,
     ],
     { cwd: temporary },
   )

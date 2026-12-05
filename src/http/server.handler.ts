@@ -11,7 +11,7 @@ import { reply } from "./server.response.ts"
 import { templates } from "./server.router.ts"
 
 /** Starts one root fiber; `Runtime.runFork` for a fetch handler, the graph's state for a Node layer. */
-type Start = (fx: Fx<Response, never>) => {
+export type Start = (fx: Fx<Response, never>) => {
   await(): Promise<Exit<Response, never>>
   interrupt(): Promise<unknown>
 }
@@ -31,7 +31,10 @@ function statusOf(exit: Exit<Response, unknown>): number {
 }
 
 /** Run each request on its own root fiber: request id, access log, defects as 500, interruption as 503. */
-function serve(app: Fx<Response, never, unknown>, start: Start): (request: globalThis.Request) => Promise<Response> {
+export function serve(
+  app: Fx<Response, never, unknown>,
+  start: Start,
+): (request: globalThis.Request) => Promise<Response> {
   return async (request) => {
     const incoming = request.headers.get("x-request-id")
     const id = incoming !== null && requestId.test(incoming) ? incoming : crypto.randomUUID()

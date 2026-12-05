@@ -60,6 +60,10 @@
       "types": "./dist/http/index.d.ts",
       "default": "./dist/http/index.js"
     },
+    "./http/node": {
+      "types": "./dist/http/node/index.d.ts",
+      "default": "./dist/http/node/index.js"
+    },
     "./layer": {
       "types": "./dist/layer/index.d.ts",
       "default": "./dist/layer/index.js"
