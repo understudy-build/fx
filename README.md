@@ -125,7 +125,7 @@ Acquisition and registration of the release are uninterruptible, so an opened co
 `Layer.merge` builds its members in argument order. When one layer must build after a whole graph and release before it, such as a server that must drain while its database is still open, give it that graph with `Layer.provide`. The result provides only the outer layer's outputs:
 
 ```ts
-const ServerLive = pipe(Layer.fx(Server, listen), Layer.provide(AppLive))
+const ServerLive = pipe(Node.serve(app, { port: 4000 }), Layer.provide(AppLive))
 ```
 
 ### Run at the application edge
@@ -474,6 +474,115 @@ const FolderNotFoundSchema = Schema.error(FolderNotFound, { folderId: FolderId }
 ### Standard Schema
 
 Schemas built with `Schema` implement [Standard Schema](https://standardschema.dev/) with English issue messages, so libraries that accept Standard Schemas can consume them. Functions in this package accept only `Schema` values.
+
+## HTTP
+
+`@understudy-build/fx/http` exports three namespaces: `Client` sends requests, `Server` serves routes as a fetch handler, and `Api` shares endpoint contracts between them. It imports nothing from `node:`, so it runs on Node, Bun, Deno, Workers and in the browser. `@understudy-build/fx/http/node` listens on Node.
+
+### Send requests
+
+`Client.layer` provides the client service over fetch. `Client.json` decodes a 2xx body through a schema:
+
+```ts
+import { Client } from "@understudy-build/fx/http"
+
+const pollStatus = Fx.gen(function* (id: JobId) {
+  const response = yield* Client.get(`/jobs/${id}`)
+  return yield* Client.json(response, Status)
+})
+// Fx<Status, TransportError | StatusError | DecodeError, Client.Key>
+
+const ApiClient = Client.layer({
+  url: "https://api.example.com",
+  headers: () =>
+    Fx.gen(function* () {
+      return { authorization: `Bearer ${yield* (yield* Session).token()}` }
+    }),
+  retry: Schedule.exponential({ retries: 3, baseDelay: Duration.millis(200) }),
+})
+```
+
+- `headers` runs on every attempt, so a retried request gets a fresh token.
+- `retry` covers transport errors and statuses 408, 429, 500, 502, 503 and 504, on `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` only. Pass `{ schedule, methods }` to retry other methods.
+- `TransportError` means fetch rejected or the body could not be read. `StatusError` means a body reader saw a status outside 2xx and still holds the unread response. `DecodeError` means the body is not JSON or misses its schema.
+- Each request opens a client span and sends `traceparent`. Interrupting the fiber aborts the request, including while a body is read.
+- `fetch` replaces `globalThis.fetch`. Tests pass a fake, or `Server.handler(app, runtime)` to call a real app in-process.
+
+### Serve routes
+
+The request is a service. Handlers yield decoders and return a Web `Response`:
+
+```ts
+import { Server } from "@understudy-build/fx/http"
+
+const getFolder = Server.get("/:folderId", (params) =>
+  Fx.gen(function* () {
+    const { folderId } = yield* Server.params(FolderParams, params)
+    return Server.json(yield* readFolder(folderId), { schema: Folder })
+  }),
+)
+
+const authenticated = Provide.layers(CurrentActorLive) // CurrentActorLive yields Server.Request
+
+const app = pipe(
+  Server.router([Server.prefix("/api/v1/folders", Server.use(authenticated, [getFolder]))]),
+  Server.respond({
+    FolderNotFound: () => Server.json({ message: "Folder not found" }, { status: 404 }),
+    NotAMember: () => Server.empty(403),
+    Unauthenticated: () => Server.empty(401),
+    DatabaseFailed: () => Server.empty(500),
+  }),
+  Server.cors({ origin: ["https://planner.app"] }),
+)
+
+const fetch = Server.handler(app, runtime) // (request: Request) => Promise<Response>
+```
+
+- `Server.params(schema, params)` checks the schema's keys against the template. `Server.query`, `Server.headers` and `Server.params` coerce string values first, and a repeated query key becomes an array. `Server.body(schema, { limit })` reads JSON within 1 MiB by default; `Server.text()` reads the same cached bytes, for webhook signatures.
+- Middleware is any function from an app to an app. `Server.use(middleware, routes)` wraps each route; `Provide.layers(...)` is one, so a request layer removes its services from the routes' requirements.
+- `Server.router` matches static segments before params, runs `GET` for `HEAD`, and opens a server span named `{method} {template}` that continues an incoming `traceparent`.
+- `Server.respond` needs a handler for every error tag. The built-in failures answer by default: `InvalidRequest` 400, `RouteNotFound` 404, `MethodNotAllowed` 405 with `Allow`, `PayloadTooLarge` 413, `UnsupportedMediaType` 415.
+- `Server.handler` accepts only an app that cannot fail and a runtime that provides its services. It echoes or generates `x-request-id`, writes one `http.request.completed` line, answers a defect with 500 and an interruption with 503.
+
+### Listen on Node
+
+`Node.serve` is a layer. It takes the same app as `Server.handler`, so the `Server.cors` wrapper above answers preflights on Node too. `Layer.provide` builds the app's services first and releases them after the server:
+
+```ts
+import { Node } from "@understudy-build/fx/http/node"
+
+const opened = await Runtime.open(pipe(Node.serve(app, { port: 4000, drain: "10 seconds" }), Layer.provide(AppLive)))
+if (opened._tag !== "Ok") throw new Error("Startup failed", { cause: opened })
+process.once("SIGTERM", () => void opened.value.close())
+```
+
+Closing the runtime stops accepting, lets in-flight requests finish within `drain`, interrupts the rest so they answer 503, then closes the listener. `Node.Address` holds the bound port; `port: 0` lets the OS pick. A port already taken fails `Runtime.open` with `ListenError`.
+
+### Share contracts
+
+An `Api` endpoint declares its parts, success and listed errors once. The server implements it, the client calls it, and `Api.openapi` documents it:
+
+```ts
+import { Api } from "@understudy-build/fx/http"
+
+export const getFolder = Api.get("/api/v1/folders/:folderId", {
+  params: FolderParams,
+  success: Folder,
+  errors: { FolderNotFound: { status: 404, schema: Schema.error(FolderNotFound, { folderId: FolderId }) } },
+})
+
+// Server
+const getFolderRoute = Api.implement(getFolder, ({ params }) => readFolder(params.folderId))
+
+// Client: Fx<Folder, FolderNotFound | TransportError | StatusError | DecodeError, Client.Key>
+const folder = Api.call(getFolder, { params: { folderId } })
+
+const document = Api.openapi([getFolder], { info: { title: "Planner API", version: "1.0.0" } })
+```
+
+- A listed error answers with its status and schema, even when middleware raised it, and `Api.call` decodes it back into the same tagged error. An error the contract does not list goes to `Server.respond`, and the client sees `StatusError`.
+- `Server.router` rejects a contract that lists an error neither its handler nor its middleware raises.
+- A contract owns its full path, because the client sends requests to it, so `Server.prefix` refuses contract routes.
 
 ## Brands and Data values
 

@@ -22,11 +22,20 @@ const shared = `import { Fx, Layer, Runtime } from "@understudy-build/fx";
 const opened = await Runtime.open(Layer.merge());
 if (opened._tag !== "Ok") throw new Error("startup");
 const runtime = opened.value;`
+const http = `import { Server } from "@understudy-build/fx/http"; ${shared}
+const app = Server.router([Server.get("/", () => Fx.ok(Server.json({ ok: true })))]);`
 const fixtures = {
   utility: 'import { Option } from "@understudy-build/fx"; export const present = Option.isSome;',
   runtime: `${shared} export { runtime };`,
   schema: `import { Schema } from "@understudy-build/fx";
 export const decode = Schema.decode(Schema.object({ id: Schema.pipe(Schema.string(), Schema.uuid()) }));`,
+  server: `${http} export const fetch = Server.handler(Server.respond(app, {}), runtime);`,
+  client: `import { Client } from "@understudy-build/fx/http"; export const client = Client.layer({ url: "https://example.com" });`,
+  api: `import { Schema } from "@understudy-build/fx"; import { Api } from "@understudy-build/fx/http";
+const ping = Api.get("/ping", { success: Schema.object({ ok: Schema.boolean() }) });
+export const document = Api.openapi([ping], { info: { title: "API", version: "1" } });
+export const call = Api.call(ping);`,
+  node: `import { Node } from "@understudy-build/fx/http/node"; ${http} export const layer = Node.serve(Server.respond(app, {}));`,
 }
 /** @type {Record<string, {bytes: number, external: string[], modules: string[]}>} */
 const reports = {}
@@ -68,6 +77,12 @@ try {
       report.fixtures[name] = { bytes: Buffer.byteLength(code), external, modules }
       assert.ok(!external.includes("multithreading"), `${name} requires the optional multithreading peer`)
       assert.ok(!/valibot|zod/u.test(code), `${name} pulled in a schema provider`)
+      if (name === "utility" || name === "runtime" || name === "schema")
+        assert.ok(!modules.some((id) => id.startsWith("dist/http/")), `${name} reaches http code`)
+      // The http entry runs on any fetch host: no Node module.
+      if (name === "server" || name === "client" || name === "api")
+        assert.deepEqual(external, [], `${name} requires an external module`)
+      if (name === "node") assert.ok(external.includes("node:http"), "Node.serve must listen with node:http")
     } finally {
       await bundle.close()
     }
@@ -85,12 +100,36 @@ try {
   }
   await inspect(join(root, "dist/index.js"))
   report.directNode = { modules: [...visited].map((file) => relative(root, file)) }
+  // Relative paths: the checkout itself may sit under a directory named http.
+  assert.ok(
+    !report.directNode.modules.some((file) => file.startsWith("dist/http/")),
+    "Direct Node root import reaches http code",
+  )
   execFileSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
       'import { Runtime, Layer } from "@understudy-build/fx"; const opened = await Runtime.open(Layer.merge()); if (opened._tag !== "Ok") throw new Error("startup"); await opened.value.close();',
+    ],
+    { cwd: temporary },
+  )
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import assert from "node:assert/strict";
+      import { Fx, Layer, Runtime } from "@understudy-build/fx";
+      import { Server } from "@understudy-build/fx/http";
+      import { Node } from "@understudy-build/fx/http/node";
+      const app = Server.respond(Server.router([Server.get("/", () => Fx.ok(Server.json({ ok: true })))]), {});
+      const opened = await Runtime.open(Node.serve(app, { host: "127.0.0.1" }));
+      assert.equal(opened._tag, "Ok");
+      const address = await opened.value.runPromise(Fx.gen(function* () { return yield* Node.Address }));
+      const response = await fetch("http://127.0.0.1:" + address.value.port + "/");
+      assert.deepEqual(await response.json(), { ok: true });
+      await opened.value.close();`,
     ],
     { cwd: temporary },
   )
