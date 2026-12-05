@@ -48,7 +48,14 @@ type InvalidNode = BaseNode & {
   readonly kind: "Invalid"
 }
 
-type LayerNode = PrimitiveNode | MergeNode | InvalidNode
+/** `layer` built after `dependencies`, which only `layer` sees. */
+type ProvideNode = BaseNode & {
+  readonly kind: "Provide"
+  readonly layer: LayerNode
+  readonly dependencies: LayerNode
+}
+
+type LayerNode = PrimitiveNode | MergeNode | InvalidNode | ProvideNode
 
 type InternalLayer = {
   readonly [LayerInternalTypeId]: LayerNode
@@ -155,6 +162,28 @@ export const makeMergeLayer = <ROut, E, RIn>(layers: ReadonlyArray<unknown>): La
   return opaque(node)
 }
 
+export const makeProvideLayer = <ROut, E, RIn>(layer: unknown, dependencies: unknown): Layer<ROut, E, RIn> => {
+  const inner = nodeOf(layer)
+  const provided = nodeOf(dependencies)
+  const origins = new Map<string, ReadonlyArray<ProviderOrigin>>()
+  const validation = inheritedValidation([provided, inner])
+  const node: ProvideNode = {
+    ...makeBase("Layer.provide"),
+    kind: "Provide",
+    layer: inner,
+    dependencies: provided,
+    origins,
+    ...(validation === undefined ? {} : { validation }),
+  }
+  // Outside the node, its outputs come from the node itself, so dependencies always build first.
+  for (const [service, providers] of inner.origins)
+    origins.set(
+      service,
+      providers.map((origin) => ({ service: origin.service, node })),
+    )
+  return opaque(node)
+}
+
 const defectEffect = (defect: unknown): Fx<never> =>
   // oxlint-disable-next-line require-yield
   makeFx(function* () {
@@ -252,6 +281,31 @@ const executeMerge = (
     return context
   })
 
+/**
+ * Build `dependencies` to completion, then `layer` with their services. Both
+ * share the graph's memo and scope, so release runs `layer` first; only
+ * `layer`'s outputs reach the rest of the graph.
+ */
+const executeProvide = (
+  node: ProvideNode,
+  runtime: GraphRuntime,
+  ancestry: ReadonlyArray<LayerNode>,
+): Fx<ContextType<unknown>, unknown> =>
+  makeFx<ContextType<unknown>, unknown>(function* () {
+    const inner: GraphRuntime = {
+      memo: runtime.memo,
+      scope: runtime.scope,
+      providers: new Map([...runtime.providers, ...node.dependencies.origins, ...node.layer.origins]),
+      context: runtime.context,
+    }
+    // A memo hit replays the context without merging it, so merge it here: a builder that captures its
+    // services instead of yielding them, such as a server, must see every dependency.
+    inner.context = Context.merge(inner.context, yield* executeNode(node.dependencies, inner, ancestry))
+    const context = yield* executeNode(node.layer, inner, ancestry)
+    runtime.context = Context.merge(runtime.context, context)
+    return context
+  })
+
 const executeRaw = (
   node: LayerNode,
   runtime: GraphRuntime,
@@ -263,6 +317,8 @@ const executeRaw = (
       return executePrimitive(node, runtime, ancestry)
     case "Merge":
       return executeMerge(node, runtime, ancestry)
+    case "Provide":
+      return executeProvide(node, runtime, ancestry)
     case "Invalid":
       return defectEffect(node.validation)
   }

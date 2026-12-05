@@ -122,6 +122,12 @@ const DbLive = Layer.fx(
 
 Acquisition and registration of the release are uninterruptible, so an opened connection is always closed.
 
+`Layer.merge` builds its members in argument order. When one layer must build after a whole graph and release before it, such as a server that must drain while its database is still open, give it that graph with `Layer.provide`. The result provides only the outer layer's outputs:
+
+```ts
+const ServerLive = pipe(Layer.fx(Server, listen), Layer.provide(AppLive))
+```
+
 ### Run at the application edge
 
 Provide the layers, run, and translate every outcome. `Provide.layers` resolves the graph by service key, regardless of layer order, and the terminal only accepts an effect whose requirements have all been provided.
@@ -440,6 +446,13 @@ const filtersChanged = (previous: Filters, input: unknown) =>
 ```
 
 Data values hold primitives, arrays and plain records only, so a `struct` or `tagged` field such as `Schema.date()` fails to type-check.
+
+`Schema.error(ErrorClass, fields)` describes a `Data.TaggedError` class. The wire form is `{ _tag, ...fields }` and decoding builds an instance, so a decoded error can be yielded in `Fx.gen`:
+
+```ts
+class FolderNotFound extends Data.TaggedError("FolderNotFound")<{ readonly folderId: FolderId }> {}
+const FolderNotFoundSchema = Schema.error(FolderNotFound, { folderId: FolderId })
+```
 
 ### Guards
 

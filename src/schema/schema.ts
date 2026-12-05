@@ -25,15 +25,29 @@
  * @module
  */
 import type { Result } from "../result/result.types.ts"
+import type { Prettify } from "../shared/type-utils.types.ts"
 import { isoDateTimeWording, jsonWording } from "./schema.checks.ts"
 import type { SchemaError } from "./schema.error.ts"
 import { isDateTime } from "./schema.format.ts"
 import type { Issue } from "./schema.issue.ts"
 import { phrase } from "./schema.issue.ts"
+import { literal } from "./schema.literal.ts"
 import { execute, make, runner } from "./schema.make.ts"
 import { checkIssue, Fail, isRecord, kinds, mismatch, NodeId, StepId } from "./schema.node.ts"
 import type { Context, Node, Run, StepNode } from "./schema.node.ts"
-import type { Any, Encoded, Refine as Refined, Schema, Step, Type } from "./schema.types.ts"
+import { object } from "./schema.object.ts"
+import { transform } from "./schema.steps.ts"
+import type {
+  Any,
+  Encoded,
+  Fields,
+  ObjectEncoded,
+  ObjectType,
+  Refine as Refined,
+  Schema,
+  Step,
+  Type,
+} from "./schema.types.ts"
 
 export { SchemaError as Error } from "./schema.error.ts"
 export { message } from "./schema.message.ts"
@@ -472,4 +486,53 @@ export function refine<S extends Any, Base>(schema: S & Proof<S>, value: Base): 
 export function refine(...args: [schema: Any] | [schema: Any, value: unknown]) {
   const node = args[0][NodeId]
   return args.length === 1 ? (value: unknown) => test(node, value) : test(node, args[1])
+}
+
+/** A `Data.TaggedError` class: it carries its tag and builds instances from a payload. */
+type ErrorClass = (abstract new (...args: never) => { readonly _tag: string }) & { readonly _tag: string }
+type Payload<C> = C extends abstract new (...args: infer A) => unknown
+  ? A extends readonly [infer D]
+    ? D
+    : object
+  : never
+type PayloadCheck<C, F extends Fields> = [ObjectType<F>] extends [Payload<C>]
+  ? unknown
+  : { readonly "~payload": "Schema.error() fields must decode to the error's payload" }
+
+/**
+ * A schema for a `Data.TaggedError` class. The wire form is the tagged
+ * payload, `{ _tag, ...fields }`; decoding builds an instance, so the decoded
+ * error can be yielded in `Fx.gen` and matched by tag.
+ *
+ * @example
+ * ```ts
+ * class FolderNotFound extends Data.TaggedError("FolderNotFound")<{ readonly folderId: string }> {}
+ * const FolderNotFoundSchema = Schema.error(FolderNotFound, { folderId: Schema.string() })
+ * Schema.decode(FolderNotFoundSchema, { _tag: "FolderNotFound", folderId: "folder_1" })
+ * // => Ok(FolderNotFound { folderId: "folder_1" })
+ * ```
+ */
+export function error<const C extends ErrorClass, const F extends Fields>(
+  error: C,
+  fields: F & PayloadCheck<C, F> & { readonly _tag?: never },
+): Schema<InstanceType<C>, Prettify<ObjectEncoded<F> & { readonly _tag: C["_tag"] }>>
+export function error(error: ErrorClass, fields: Fields): Any {
+  const tag = error._tag
+  const keys = Object.keys(fields)
+  // oxlint-disable-next-line no-unsafe-type-assertion -- a TaggedError class builds an instance from its payload.
+  const build = error as unknown as new (payload: object) => object
+  const base: Schema<Readonly<Record<string, unknown>>> = object({ ...fields, _tag: literal(tag) })
+  return pipe(
+    base,
+    transform<Readonly<Record<string, unknown>>, object>({
+      decode: (wire) => {
+        const { _tag: _, ...payload } = wire
+        return new build(payload)
+      },
+      encode: (value) => ({
+        _tag: tag,
+        ...Object.fromEntries(keys.map((key) => [key, Reflect.get(value, key)])),
+      }),
+    }),
+  )
 }

@@ -12,7 +12,7 @@ import type { Fx } from "../fx/fx.types.ts"
 import { Tag as ScopeTag } from "../scope/scope.ts"
 import type { ExcludeScope } from "../scope/scope.ts"
 import type { Tag as ServiceTag } from "../service/service.ts"
-import { makeMergeLayer, makePrimitiveLayer } from "./layer.internal.ts"
+import { makeMergeLayer, makePrimitiveLayer, makeProvideLayer } from "./layer.internal.ts"
 import type { Layer as LayerType, LayerGraphError, MergeError, MergeRIn, MergeROut } from "./layer.types.ts"
 
 const contextEffect = <Self, K extends string, E, R>(
@@ -111,6 +111,31 @@ export function merge(
   ...layers: ReadonlyArray<LayerType<unknown, unknown, unknown>>
 ): LayerType<unknown, unknown, unknown> {
   return makeMergeLayer(layers)
+}
+
+/**
+ * Build `dependencies` before `layer` and give `layer` their services. On
+ * release `layer` goes first, so a server drains while its database is still
+ * open. The result provides only `layer`'s outputs; a layer value still
+ * builds once per graph.
+ *
+ * @example
+ * ```ts
+ * const ServerLive = pipe(Layer.fx(Server, listen), Layer.provide(AppLive))
+ * // => a server layer that needs nothing AppLive provides
+ * ```
+ */
+export function provide<ROut, E, RIn, ROut2, E2, RIn2>(
+  layer: LayerType<ROut, E, RIn>,
+  dependencies: LayerType<ROut2, E2, RIn2>,
+): LayerType<ROut, E | E2, Exclude<RIn, ROut2> | RIn2>
+export function provide<ROut2, E2, RIn2>(
+  dependencies: LayerType<ROut2, E2, RIn2>,
+): <ROut, E, RIn>(layer: LayerType<ROut, E, RIn>) => LayerType<ROut, E | E2, Exclude<RIn, ROut2> | RIn2>
+export function provide(...args: readonly [unknown] | readonly [unknown, unknown]): unknown {
+  if (args.length === 2) return makeProvideLayer(args[0], args[1])
+  const [dependencies] = args
+  return (layer: unknown) => makeProvideLayer(layer, dependencies)
 }
 
 export type { LayerType as Layer, LayerGraphError }
