@@ -80,7 +80,7 @@ const isMember = Fx.gen(function* (userId: UserId, teamId: TeamId) {
 })
 ```
 
-`getFolderById` has type `(folderId: FolderId) => Fx<Folder, DatabaseFailed | FolderNotFound>`. A generator with parameters becomes a reusable factory. `Data.TaggedError` creates native `Error` instances with a stable `_tag`, payload, and stack; the tag is what callers match on later. Use `Fx.promise` when rejection is a bug rather than an expected failure: it becomes a defect instead of a typed error. Both promise adapters receive an `AbortSignal`; pass it to APIs that support cancellation.
+`getFolderById` has type `(folderId: FolderId) => Fx<Folder, DatabaseFailed | FolderNotFound>`. A generator with parameters becomes a reusable factory. `Data.TaggedError` creates native `Error` instances with a stable `_tag`, payload, and stack; the tag is what callers match on later. The error's `message` is the payload's `message`, or the tag when the payload has none. A payload `cause`, like the one `DatabaseFailed` carries, becomes the native `Error` cause and its stack is appended under an indented `Caused by:` line, so a logged `DatabaseFailed` shows the driver error behind it. `JSON.stringify(error)` keeps the tag, name, message, stack, payload and the whole cause chain. `FolderNotFound.is(value)` checks for one error class and `Data.TaggedError.is(value)` for any tagged error. A payload may not declare `_tag`, `name` or `toJSON`. Use `Fx.promise` when rejection is a bug rather than an expected failure: it becomes a defect instead of a typed error. Both promise adapters receive an `AbortSignal`; pass it to APIs that support cancellation.
 
 ### Compose services into a workflow
 

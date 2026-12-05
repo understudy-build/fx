@@ -1,0 +1,26 @@
+---
+"@understudy-build/fx": minor
+---
+
+`Data.TaggedError` keeps the information you give it.
+
+- `message` is the payload's `message` when it is a string, otherwise the tag. A payload `message` that is not a string is a type error.
+- A payload `cause` becomes the native `Error` cause (`error.cause`, `new Error(message, { cause })`), and the cause's stack is appended to the error's stack as an indented `Caused by:` block. Tagged causes nest their own blocks.
+- `toJSON()` returns a `Data.SerializedTaggedError` with `_tag`, `name`, `message`, `stack`, every payload field and the cause. A cause or payload field that is a tagged error serializes the same way, a native `Error` as `{ name, message, stack, cause }`. Before, `JSON.stringify(error)` dropped the stack, dropped the message unless the payload had one, and turned an `Error` cause into `{}`.
+- `MyError.is(value)` narrows to one error class, and `Data.TaggedError.is(value)` narrows to `Data.AnyTaggedError`.
+- A payload may not declare `_tag`, `name` or `toJSON`; the constructor call fails to compile.
+
+```ts
+class QueryFailed extends Data.TaggedError("QueryFailed")<{
+  readonly query: string
+  readonly message: string
+  readonly cause: unknown
+}> {}
+
+const error = new QueryFailed({ query: sql, message: "orders lookup failed", cause: pgError })
+error.cause // pgError
+error.stack // "QueryFailed: orders lookup failed\n    at …\n  Caused by: Error: connection refused\n      at …"
+JSON.stringify(error)
+// Before: {"_tag":"QueryFailed","name":"QueryFailed","query":"…","message":"orders lookup failed","cause":{}}
+// After:  {"_tag":"QueryFailed","name":"QueryFailed","message":"orders lookup failed","query":"…","stack":"…","cause":{"name":"Error","message":"connection refused","stack":"…"}}
+```

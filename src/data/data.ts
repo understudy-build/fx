@@ -37,6 +37,8 @@ import { struct as structImpl } from "./data.struct.ts"
 import { TaggedError as TaggedErrorImpl } from "./data.tagged-error.ts"
 import { tagged as taggedImpl } from "./data.tagged.ts"
 export type {
+  AnyTaggedError,
+  SerializedTaggedError,
   TaggedErrorClass,
   TaggedErrorCore,
   TaggedErrorFactory,
@@ -95,7 +97,10 @@ export const ContractError = DataContractError
 export type ContractError = DataContractError
 
 /**
- * Construct tagged error classes.
+ * Construct tagged error classes. `message` comes from the payload or defaults
+ * to the tag, a payload `cause` joins the native cause chain and the stack, and
+ * `JSON.stringify` keeps the tag, payload, stack and cause. `MyError.is(value)`
+ * guards one class; `Data.TaggedError.is(value)` guards any tagged error.
  *
  * @example
  * ```ts
@@ -104,6 +109,8 @@ export type ContractError = DataContractError
  * class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string }> {}
  * const error = new NotFoundError({ id: "u1" })
  * // => { _tag: "NotFoundError", id: "u1" }
+ * NotFoundError.is(error)
+ * // => true
  * ```
  */
 export const TaggedError = TaggedErrorImpl
