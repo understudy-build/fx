@@ -31,8 +31,8 @@
  */
 import { array as arrayImpl } from "./data.array.ts"
 import { DataContractError } from "./data.contract-error.ts"
-import { match as matchImpl } from "./data.match.ts"
-export type { MatchHandlers } from "./data.match.ts"
+import { match as matchImpl, matchPartial as matchPartialImpl } from "./data.match.ts"
+export type { MatchHandlers, PartialMatchHandlers } from "./data.match.ts"
 import { struct as structImpl } from "./data.struct.ts"
 import { TaggedError as TaggedErrorImpl } from "./data.tagged-error.ts"
 import { tagged as taggedImpl } from "./data.tagged.ts"
@@ -141,6 +141,25 @@ export const struct = structImpl
  * ```
  */
 export const match = matchImpl
+
+/**
+ * Match some variants of a tagged union. Handled tags leave the remainder
+ * type; unhandled variants go to `onUnhandled`, which defaults to `Result.err`.
+ *
+ * @example
+ * ```ts
+ * import { Data, Result } from "@understudy-build/fx"
+ *
+ * const profile = Result.orElse(loadProfile(id), (error) =>
+ *   Data.matchPartial(error, { NotFoundError: () => Result.ok(guestProfile) }),
+ * )
+ * // => Result<Profile, ValidationError>
+ *
+ * const view = Data.matchPartial(state, { Loading: () => "spinner" }, (rest) => rest)
+ * // => "spinner" | Loaded | Failed
+ * ```
+ */
+export const matchPartial = matchPartialImpl
 
 /**
  * Construct immutable-like tuples with stable structural behavior.

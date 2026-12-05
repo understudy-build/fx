@@ -136,3 +136,55 @@ describe("match", () => {
     expect(Data.match(only.value, { Only: (o) => o.value.toUpperCase() })).toBe("TEST")
   })
 })
+
+// ============================================================================
+// matchPartial
+// ============================================================================
+
+/* oxlint-disable typescript/prefer-readonly-parameter-types -- tagged errors are Error instances, which are never readonly */
+
+class NotFoundError extends Data.TaggedError("NotFoundError")<{ readonly id: string }> {}
+class ValidationError extends Data.TaggedError("ValidationError")<{ readonly field: string }> {}
+type Profile = { readonly name: string }
+type ProfileError = NotFoundError | ValidationError | Result.ThrownError
+
+const recoverMissing = (loaded: Result.Result<Profile, ProfileError>): Result.Result<Profile, unknown> =>
+  Result.orElse(loaded, (error) =>
+    Data.matchPartial(error, { NotFoundError: ({ id }) => Result.ok({ name: `guest-${id}` }) }),
+  )
+
+describe("matchPartial", () => {
+  it("returns the handler's result for a handled variant", () => {
+    const recovered = recoverMissing(Result.err(new NotFoundError({ id: "u1" })))
+
+    expect(recovered).toMatchObject({ _tag: "Ok", value: { name: "guest-u1" } })
+  })
+
+  it("wraps an unhandled variant in Result.err by default", () => {
+    const invalid = new ValidationError({ field: "email" })
+
+    const recovered = recoverMissing(Result.err(invalid))
+
+    expect(Result.match(recovered, { Ok: () => undefined, Err: (error) => error })).toBe(invalid)
+  })
+
+  it("passes an unhandled variant to onUnhandled", () => {
+    type State = { readonly _tag: "Loading" } | { readonly _tag: "Loaded"; readonly name: string }
+    const loaded = { _tag: "Loaded", name: "Ada" } as State
+
+    const view = Data.matchPartial(loaded, { Loading: () => "spinner" }, (rest) => rest)
+
+    expect(view).toBe(loaded)
+  })
+
+  it("ignores handler-object prototype keys", () => {
+    type Builtin = { readonly _tag: "toString" } | { readonly _tag: "Custom" }
+    const builtin = { _tag: "toString" } as Builtin
+
+    const matched = Data.matchPartial(builtin, { Custom: () => "custom" }, () => "unhandled")
+
+    expect(matched).toBe("unhandled")
+  })
+})
+
+/* oxlint-enable typescript/prefer-readonly-parameter-types */

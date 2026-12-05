@@ -36,3 +36,15 @@ if (Result.isErr(parsed)) parsed.error // the SyntaxError itself
 const parsed = Result.fromTry(() => JSON.parse(raw)) // Result<any, Result.ThrownError>
 if (Result.isErr(parsed)) parsed.error.cause // the SyntaxError
 ```
+
+New `Data.matchPartial(value, handlers, onUnhandled?)` matches some variants of a tagged union. Handled tags are removed from the remainder type, and a handler for a tag outside the union is a type error. Unhandled variants go to `onUnhandled`, which defaults to `Result.err`, so it composes with `Result.orElse` to recover from some errors:
+
+```ts
+const profile = Result.orElse(loadProfile(id), (error) =>
+  Data.matchPartial(error, { NotFoundError: () => Result.ok(guestProfile) }),
+)
+// Result<Profile, ValidationError | Result.ThrownError>: NotFoundError is gone
+
+const view = Data.matchPartial(state, { Loading: () => spinner }, (rest) => rest)
+// typeof spinner | Loaded | Failed
+```

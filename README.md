@@ -165,6 +165,18 @@ async function handleGetFolder(folderId: FolderId, userId: UserId): Promise<Resp
 
 Match every `Exit` at the edge, then every domain error inside `Err`. `Exit.match`, `Result.match`, and `Option.match` pass each handler the payload (`value`, `error`, `defect`, `fiberId`); `Data.match` on a tagged union passes the whole variant. Adding an error to the workflow makes this translation incomplete until it has a handler. Keep defects observable without exposing their contents to clients. Interruption is a separate runtime outcome, not a business error.
 
+To recover from some errors and keep the rest, use `Data.matchPartial` inside `Result.orElse`. Handled tags leave the error type; a variant without a handler comes back as `Result.err(variant)`. Handler keys must name variants of the union.
+
+```ts
+const folder = Result.orElse(cached, (error) =>
+  Data.matchPartial(error, { FolderNotFound: () => Result.ok(emptyFolder) }),
+)
+// cached: Result<Folder, FolderNotFound | NotAMember>
+// folder: Result<Folder, NotAMember>
+```
+
+For a tagged union that is not an error, pass a third argument to receive the unhandled variants: `Data.matchPartial(state, { Loading: () => spinner }, (rest) => rest)` returns `spinner` or the other variants as they are. Write the handlers as an object literal: an object typed with only optional keys counts every key as handled.
+
 Use `Fx.gen("folders.get")` when only a name is needed. The object form also accepts static `fields`. Use `Log.withFields` or `Trace.span` to wrap an existing effect. Name a merged graph with `Layer.merge` when the application reuses it; `Provide.layers` also accepts several layers directly. Inputs the layers do not provide themselves stay on the result as requirements, so an outer `Provide.service` or `Provide.layers` can supply them: `pipe(workflow, Provide.layers(ConfigFromPort), Provide.service(Port, 8080))`.
 
 Without a tracer, spans still carry trace and span ids, so log events correlate. To export spans, implement `Trace.Tracer` and add `Trace.layer(tracer)` to the graph. In tests, `Trace.memory()` records each span's parent, attributes, events, and exit in `tracer.spans`. A span parents to the current span by default; pass `Trace.span(name, { parent })` with a remote `SpanContext` to continue an incoming trace, or `parent: "none"` to start a new one. `Trace.set(attributes)` sets attributes on the current span only, and `Trace.withAttributes` scopes attributes inherited by every span opened inside it.
