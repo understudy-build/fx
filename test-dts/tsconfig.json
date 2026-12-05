@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true,
+    "noUnusedLocals": false,
+    "paths": {
+      "@understudy-build/fx/*": ["../src/*/index.ts"]
+    }
+  },
+  "include": ["service-key.consumer.ts"]
+}

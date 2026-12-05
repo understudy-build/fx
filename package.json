@@ -1,0 +1,166 @@
+{
+  "name": "@understudy-build/fx",
+  "version": "0.0.0",
+  "description": "A typed effect system for TypeScript, with two-way schemas, services, layers and immutable domain values.",
+  "keywords": [
+    "effect",
+    "fiber",
+    "functional",
+    "result",
+    "schema",
+    "typescript"
+  ],
+  "homepage": "https://github.com/understudy-build/fx#readme",
+  "bugs": "https://github.com/understudy-build/fx/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/understudy-build/fx.git"
+  },
+  "files": [
+    "dist",
+    "LICENSE.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./brand": {
+      "types": "./dist/brand/index.d.ts",
+      "default": "./dist/brand/index.js"
+    },
+    "./data": {
+      "types": "./dist/data/index.d.ts",
+      "default": "./dist/data/index.js"
+    },
+    "./duration": {
+      "types": "./dist/duration/index.d.ts",
+      "default": "./dist/duration/index.js"
+    },
+    "./exit": {
+      "types": "./dist/exit/index.d.ts",
+      "default": "./dist/exit/index.js"
+    },
+    "./fiber": {
+      "types": "./dist/fiber/index.d.ts",
+      "default": "./dist/fiber/index.js"
+    },
+    "./functions": {
+      "types": "./dist/functions/index.d.ts",
+      "default": "./dist/functions/index.js"
+    },
+    "./fx": {
+      "types": "./dist/fx/index.d.ts",
+      "default": "./dist/fx/index.js"
+    },
+    "./layer": {
+      "types": "./dist/layer/index.d.ts",
+      "default": "./dist/layer/index.js"
+    },
+    "./log": {
+      "types": "./dist/log/index.d.ts",
+      "default": "./dist/log/index.js"
+    },
+    "./multithread": {
+      "types": "./dist/multithread/index.d.ts",
+      "default": "./dist/multithread/index.js"
+    },
+    "./option": {
+      "types": "./dist/option/index.d.ts",
+      "default": "./dist/option/index.js"
+    },
+    "./order": {
+      "types": "./dist/order/index.d.ts",
+      "default": "./dist/order/index.js"
+    },
+    "./predicate": {
+      "types": "./dist/predicate/index.d.ts",
+      "default": "./dist/predicate/index.js"
+    },
+    "./provide": {
+      "types": "./dist/provide/index.d.ts",
+      "default": "./dist/provide/index.js"
+    },
+    "./queue": {
+      "types": "./dist/queue/index.d.ts",
+      "default": "./dist/queue/index.js"
+    },
+    "./result": {
+      "types": "./dist/result/index.d.ts",
+      "default": "./dist/result/index.js"
+    },
+    "./schedule": {
+      "types": "./dist/schedule/index.d.ts",
+      "default": "./dist/schedule/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema/index.d.ts",
+      "default": "./dist/schema/index.js"
+    },
+    "./scope": {
+      "types": "./dist/scope/index.d.ts",
+      "default": "./dist/scope/index.js"
+    },
+    "./service": {
+      "types": "./dist/service/index.d.ts",
+      "default": "./dist/service/index.js"
+    },
+    "./trace": {
+      "types": "./dist/trace/index.d.ts",
+      "default": "./dist/trace/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "default": "./dist/runtime/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsrs -p tsconfig.build.json",
+    "typecheck": "tsrs --noEmit && tsrs -p test-dts --noEmit",
+    "test": "vitest run",
+    "bench": "vitest bench --run",
+    "test:package": "node ./scripts/check-runtime-package.mjs && node ./scripts/check-service-identity-declarations.mjs",
+    "lint": "oxlint --type-aware && knip",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "bench:bundle": "pnpm build && node ./scripts/bench-bundle.mjs",
+    "bench:types": "node ./scripts/bench-types.mjs",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:package"
+  },
+  "dependencies": {
+    "@standard-schema/spec": "^1.1.0"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "1.0.1",
+    "@changesets/cli": "3.0.3",
+    "@types/node": "^26.6.6",
+    "knip": "^6.51.1",
+    "multithreading": "^0.3.52",
+    "oxfmt": "^0.77.0",
+    "oxlint": "1.92.0",
+    "oxlint-tsgolint": "^7.0.2008",
+    "rolldown": "^1.4.0",
+    "tsrs": "0.25.0-ts7.1.0-beta",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "valibot": "^1.6.0",
+    "vitest": "^5.1.1"
+  },
+  "peerDependencies": {
+    "multithreading": "^0.3.50"
+  },
+  "peerDependenciesMeta": {
+    "multithreading": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

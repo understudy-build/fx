@@ -1,0 +1,104 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "node", "unicorn", "import", "promise", "vitest", "oxc"],
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "pedantic": "warn",
+    "perf": "warn"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": ["dist/**"],
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "typescript/consistent-type-definitions": ["error", "type"],
+    "typescript/consistent-type-imports": [
+      "error",
+      {
+        "fixStyle": "separate-type-imports"
+      }
+    ],
+    "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
+    "import/no-cycle": "error",
+    "import/no-self-import": "error",
+    "import/no-duplicates": "error",
+    "import/no-default-export": "error",
+    "import/prefer-default-export": "off",
+    "oxc/no-barrel-file": "error",
+    "vitest/expect-expect": [
+      "error",
+      {
+        "assertFunctionNames": ["expect", "expectTypeOf", "assertType"]
+      }
+    ],
+    "unicorn/no-null": "off",
+    "unicorn/prefer-top-level-await": "off",
+    "unicorn/no-useless-undefined": "off",
+    "unicorn/no-array-callback-reference": "off",
+    "promise/catch-or-return": "warn",
+    "promise/no-nesting": "warn",
+    "eslint/max-lines-per-function": "off",
+    "eslint/max-lines": "off",
+    "import/max-dependencies": "off",
+    "eslint/max-classes-per-file": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.spec.ts"],
+      "rules": {
+        "jest/no-conditional-in-test": "off",
+        "jest/no-conditional-expect": "off",
+        "unicorn/consistent-function-scoping": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/strict-boolean-expressions": "off",
+        "typescript/no-unsafe-call": "off",
+        "unicorn/no-useless-undefined": "off",
+        "typescript/restrict-template-expressions": "off",
+        "typescript/require-await": "off",
+        "typescript/prefer-promise-reject-errors": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/only-throw-error": "off",
+        "typescript/no-deprecated": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/no-confusing-void-expression": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-base-to-string": "off",
+        "eslint/no-inline-comments": "off",
+        "eslint/require-await": "off",
+        "eslint/no-throw-literal": "off",
+        "eslint/radix": "off",
+        "eslint/max-classes-per-file": "off",
+        "promise/catch-or-return": "off",
+        "import/max-dependencies": "off",
+        "unicorn/no-lonely-if": "off"
+      }
+    },
+    {
+      "files": ["**/*.bench.ts"],
+      "rules": {
+        "vitest/expect-expect": "off"
+      }
+    },
+    {
+      "files": ["*.config.ts"],
+      "rules": {
+        "import/no-default-export": "off"
+      }
+    }
+  ]
+}
