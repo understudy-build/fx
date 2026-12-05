@@ -89,6 +89,183 @@ describe("TaggedError class factory", () => {
     })
   })
 
+  describe("message", () => {
+    it("takes the payload's message", () => {
+      class QueryFailed extends Data.TaggedError("QueryFailed")<{ query: string; message: string }> {}
+
+      const error = new QueryFailed({ query: "select 1", message: "orders lookup failed" })
+
+      expect(error.message).toBe("orders lookup failed")
+      expect(String(error)).toBe("QueryFailed: orders lookup failed")
+      expect(error.stack).toMatch(/^QueryFailed: orders lookup failed\n/u)
+    })
+
+    it("falls back to the tag when the payload has no message", () => {
+      class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string; message?: string }> {}
+
+      const error = new NotFoundError({ id: "123" })
+
+      expect(error.message).toBe("NotFoundError")
+      expect(String(error)).toBe("NotFoundError: NotFoundError")
+    })
+  })
+
+  describe("cause", () => {
+    it("joins the native cause chain", () => {
+      class QueryFailed extends Data.TaggedError("QueryFailed")<{ cause: unknown }> {}
+      const cause = new Error("connection refused")
+
+      const error = new QueryFailed({ cause })
+
+      expect(error.cause).toBe(cause)
+      expect(Object.getOwnPropertyDescriptor(error, "cause")?.value).toBe(cause)
+    })
+
+    it("appends the cause's stack as an indented Caused by block", () => {
+      class QueryFailed extends Data.TaggedError("QueryFailed")<{ cause: unknown }> {}
+      const cause = new Error("connection refused")
+
+      const error = new QueryFailed({ cause })
+
+      const [own, appended] = String(error.stack).split("\n  Caused by: ")
+      expect(own).toMatch(/^QueryFailed: QueryFailed\n {4}at /u)
+      expect(appended).toBe(String(cause.stack).replaceAll("\n", "\n  "))
+    })
+
+    it("nests the Caused by blocks of a tagged cause", () => {
+      class SocketClosed extends Data.TaggedError("SocketClosed")<{ cause: unknown }> {}
+      class QueryFailed extends Data.TaggedError("QueryFailed")<{ cause: unknown }> {}
+
+      const error = new QueryFailed({ cause: new SocketClosed({ cause: new Error("reset by peer") }) })
+
+      expect(error.stack).toContain("\n  Caused by: SocketClosed: SocketClosed\n")
+      expect(error.stack).toContain("\n    Caused by: Error: reset by peer\n")
+    })
+
+    it("describes a cause that is not an Error", () => {
+      class Rejected extends Data.TaggedError("Rejected")<{ cause: unknown }> {}
+      const cyclic: Record<string, unknown> = {}
+      cyclic["self"] = cyclic
+
+      expect(new Rejected({ cause: "timeout" }).stack).toMatch(/\n {2}Caused by: timeout$/u)
+      expect(new Rejected({ cause: { code: 503 } }).stack).toMatch(/\n {2}Caused by: \{"code":503\}$/u)
+      expect(new Rejected({ cause: cyclic }).stack).toMatch(/\n {2}Caused by: \[object Object\]$/u)
+      expect(new Rejected({ cause: Object.create(null) }).stack).toMatch(/\n {2}Caused by: \{\}$/u)
+    })
+
+    it("leaves the stack and cause alone when the payload has no cause", () => {
+      class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string; cause?: unknown }> {}
+
+      const error = new NotFoundError({ id: "123" })
+
+      expect(error.stack).not.toContain("Caused by")
+      expect(Object.hasOwn(error, "cause")).toBe(false)
+    })
+  })
+
+  describe("toJSON", () => {
+    it("keeps the tag, name, message, stack and payload", () => {
+      class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string; scope: { team: string } }> {}
+      const error = new NotFoundError({ id: "123", scope: { team: "core" } })
+
+      const json: unknown = JSON.parse(JSON.stringify(error))
+
+      expect(json).toEqual({
+        _tag: "NotFoundError",
+        name: "NotFoundError",
+        message: "NotFoundError",
+        stack: error.stack,
+        id: "123",
+        scope: { team: "core" },
+      })
+    })
+
+    it("serializes the cause chain recursively", () => {
+      class SocketClosed extends Data.TaggedError("SocketClosed")<{ port: number; cause: unknown }> {}
+      class QueryFailed extends Data.TaggedError("QueryFailed")<{ message: string; cause: unknown }> {}
+      const reset = new Error("reset by peer", { cause: "ECONNRESET" })
+      const closed = new SocketClosed({ port: 5432, cause: reset })
+      const error = new QueryFailed({ message: "orders lookup failed", cause: closed })
+
+      const json: unknown = JSON.parse(JSON.stringify(error))
+
+      expect(json).toEqual({
+        _tag: "QueryFailed",
+        name: "QueryFailed",
+        message: "orders lookup failed",
+        stack: error.stack,
+        cause: {
+          _tag: "SocketClosed",
+          name: "SocketClosed",
+          message: "SocketClosed",
+          stack: closed.stack,
+          port: 5432,
+          cause: { name: "Error", message: "reset by peer", stack: reset.stack, cause: "ECONNRESET" },
+        },
+      })
+    })
+
+    it("serializes Error payload fields", () => {
+      class Rejected extends Data.TaggedError("Rejected")<{ reason: unknown }> {}
+      const reason = new TypeError("not a number")
+
+      const json = new Rejected({ reason }).toJSON()
+
+      expect(json["reason"]).toEqual({ name: "TypeError", message: "not a number", stack: reason.stack })
+    })
+
+    it("stops at a cyclic cause chain", () => {
+      class Looped extends Data.TaggedError("Looped")<{ cause: unknown }> {}
+      const first = new Error("first")
+      const second = new Error("second", { cause: first })
+      first.cause = second
+
+      const json = new Looped({ cause: first }).toJSON()
+
+      expect(json.cause).toEqual({
+        name: "Error",
+        message: "first",
+        stack: first.stack,
+        cause: { name: "Error", message: "second", stack: second.stack, cause: "[Circular]" },
+      })
+    })
+  })
+
+  describe("is", () => {
+    it("checks for one class", () => {
+      class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string }> {}
+      class ValidationError extends Data.TaggedError("ValidationError")<{ field: string }> {}
+      class MissingUser extends NotFoundError {}
+
+      expect(NotFoundError.is(new NotFoundError({ id: "123" }))).toBe(true)
+      expect(NotFoundError.is(new MissingUser({ id: "123" }))).toBe(true)
+      expect(NotFoundError.is(new ValidationError({ field: "email" }))).toBe(false)
+      expect(NotFoundError.is({ _tag: "NotFoundError", id: "123" })).toBe(false)
+    })
+
+    it("checks for any tagged error", () => {
+      class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string }> {}
+      const forged = Object.assign(new Error("forged"), { _tag: "NotFoundError" })
+
+      expect(Data.TaggedError.is(new NotFoundError({ id: "123" }))).toBe(true)
+      expect(Data.TaggedError.is(new Error("boom"))).toBe(false)
+      expect(Data.TaggedError.is(forged)).toBe(false)
+      expect(Data.TaggedError.is({ _tag: "NotFoundError", toJSON: () => ({}) })).toBe(false)
+    })
+  })
+
+  describe("reserved payload keys", () => {
+    it("keeps the identity when an untyped caller passes reserved keys", () => {
+      class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string }> {}
+      const untyped = NotFoundError as unknown as new (data: object) => NotFoundError
+
+      const error = new untyped({ id: "123", _tag: "Other", name: "Other", toJSON: () => "shadowed" })
+
+      expect(error).toMatchObject({ _tag: "NotFoundError", name: "NotFoundError" })
+      expect(error.toJSON()).toMatchObject({ _tag: "NotFoundError", name: "NotFoundError", id: "123" })
+    })
+  })
+
   describe("static _tag", () => {
     it("should have static _tag on class", () => {
       class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string }> {}

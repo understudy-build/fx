@@ -11,7 +11,7 @@ First release as `@understudy-build/fx`. The package was published as `@nicolast
 - `Schema.jsonSchema(schema)` describes the wire side. `Schema.coerce(schema, raw)` converts query, path and header strings into the numbers and booleans a schema expects.
 - `Schema.union(...variants)` takes any schemas and dispatches on a shared literal key. `Schema.tagged(tag, fields)` and `Schema.struct(fields)` take `Schema` fields; their parse, is and expect members, `Payment.Card`-style accessors and `Schema.Union.VariantNames` are removed.
 - Removed: Standard Schema input everywhere, `Schema.codec` and `Codec.json`/`Codec.discriminated`, `Schema.ProviderError`, `Schema.StructuralValueError`, `ValidationError.withContext`, and `Schema.Input`/`Output`/`SyncSchema`.
-- The package ships one module per file, so bundlers drop the namespace members you do not use: decoding one object now costs about 2.3 KB gzipped instead of 7.7 KB, and importing `Option.isSome` from the root costs 48 bytes.
+- The package ships one module per file, so bundlers drop the namespace members you do not use: decoding one object now costs about 2.7 KB gzipped instead of 7.7 KB, and importing `Option.isSome` from the root costs 48 bytes.
 - A mismatch on a non-finite number reports `received: "NaN"`, `"Infinity"` or `"-Infinity"` (`Schema.Received`).
 - `Brand.refined(tag, schema)` and `Multithread.fn(..., { error })` take `Schema` values. `Brand.refined` no longer exposes `inputSchema`, and its `BrandError.issues` are `Schema.Issue` values.
 

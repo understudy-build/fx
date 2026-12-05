@@ -60,3 +60,13 @@ it("keeps the non-nullable type from fromNullable", () => {
     ResultType<string, "missing">
   >()
 })
+
+it("types the callback form's error as ThrownError and keeps the catch form's error", () => {
+  const parsed = Result.fromTry(() => JSON.parse("{}") as unknown)
+  const mapped = Result.fromTry({ try: () => 1, catch: () => "invalid" as const })
+
+  expectTypeOf(parsed).toEqualTypeOf<ResultType<unknown, Result.ThrownError>>()
+  expectTypeOf(mapped).toEqualTypeOf<ResultType<number, "invalid">>()
+  expectTypeOf<Result.ThrownError["cause"]>().toBeUnknown()
+  expectTypeOf<Result.ThrownError["_tag"]>().toEqualTypeOf<"ThrownError">()
+})

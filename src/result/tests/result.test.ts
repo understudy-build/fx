@@ -493,19 +493,40 @@ describe("Result utilities", () => {
         expect(result.value).toEqual({ valid: true })
       })
 
-      it("should return err for throwing function", () => {
-        const result = Result.fromTry((): unknown => JSON.parse("not json"))
-        if (!Result.isErr(result)) throw new Error("expected Err")
-        expect(result.error).toBeInstanceOf(Error)
+      it("fails with a ThrownError whose cause is the thrown Error", () => {
+        const thrown = new SyntaxError("Unexpected token n")
+
+        const result = Result.fromTry((): unknown => {
+          throw thrown
+        })
+
+        expect(result).toMatchObject({ _tag: "Err", error: { _tag: "ThrownError" } })
+        const error = Result.isErr(result) ? result.error : undefined
+        expect(Result.ThrownError.is(error)).toBe(true)
+        expect(error?.cause).toBe(thrown)
+        expect(error?.message).toBe("Unexpected token n")
+        expect(error?.stack).toContain("\n  Caused by: SyntaxError: Unexpected token n\n")
       })
 
-      it("should wrap non-Error throws in Error", () => {
+      it("keeps a thrown non-Error value as the cause", () => {
+        const thrown = { code: "E_LIMIT", retryAfter: 30 }
+
+        const result = Result.fromTry((): string => {
+          throw thrown
+        })
+
+        const error = Result.isErr(result) ? result.error : undefined
+        expect(error?.cause).toBe(thrown)
+        expect(error?.message).toBe('{"code":"E_LIMIT","retryAfter":30}')
+        expect(JSON.parse(JSON.stringify(error))).toMatchObject({ _tag: "ThrownError", cause: thrown })
+      })
+
+      it("describes a thrown string as the message", () => {
         const result = Result.fromTry((): string => {
           throw "string error"
         })
-        if (!Result.isErr(result)) throw new Error("expected Err")
-        expect(result.error).toBeInstanceOf(Error)
-        expect(result.error.message).toBe("string error")
+
+        expect(result).toMatchObject({ _tag: "Err", error: { message: "string error", cause: "string error" } })
       })
 
       it("should work in a pipe chain", () => {
@@ -547,6 +568,22 @@ describe("Result utilities", () => {
           catch: (e) => `caught: ${String(e)}`,
         })
         expect(result).toMatchObject({ _tag: "Err", error: "caught: string error" })
+      })
+
+      it("lets a throwing catch handler escape", () => {
+        const handlerFailure = new Error("catch handler bug")
+
+        const run = () =>
+          Result.fromTry({
+            try: (): number => {
+              throw new Error("boom")
+            },
+            catch: () => {
+              throw handlerFailure
+            },
+          })
+
+        expect(run).toThrow(handlerFailure)
       })
 
       it("should call finally on sync success", () => {

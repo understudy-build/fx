@@ -80,7 +80,7 @@ const isMember = Fx.gen(function* (userId: UserId, teamId: TeamId) {
 })
 ```
 
-`getFolderById` has type `(folderId: FolderId) => Fx<Folder, DatabaseFailed | FolderNotFound>`. A generator with parameters becomes a reusable factory. `Data.TaggedError` creates native `Error` instances with a stable `_tag`, payload, and stack; the tag is what callers match on later. Use `Fx.promise` when rejection is a bug rather than an expected failure: it becomes a defect instead of a typed error. Both promise adapters receive an `AbortSignal`; pass it to APIs that support cancellation.
+`getFolderById` has type `(folderId: FolderId) => Fx<Folder, DatabaseFailed | FolderNotFound>`. A generator with parameters becomes a reusable factory. `Data.TaggedError` creates native `Error` instances with a stable `_tag`, payload, and stack; the tag is what callers match on later. The error's `message` is the payload's `message`, or the tag when the payload has none. A payload `cause`, like the one `DatabaseFailed` carries, becomes the native `Error` cause and its stack is appended under an indented `Caused by:` line, so a logged `DatabaseFailed` shows the driver error behind it. `JSON.stringify(error)` keeps the tag, name, message, stack, payload and the whole cause chain. `FolderNotFound.is(value)` checks for one error class and `Data.TaggedError.is(value)` for any tagged error. A payload may not declare `_tag`, `name` or `toJSON`. Use `Fx.promise` when rejection is a bug rather than an expected failure: it becomes a defect instead of a typed error. Both promise adapters receive an `AbortSignal`; pass it to APIs that support cancellation.
 
 ### Compose services into a workflow
 
@@ -164,6 +164,18 @@ async function handleGetFolder(folderId: FolderId, userId: UserId): Promise<Resp
 ```
 
 Match every `Exit` at the edge, then every domain error inside `Err`. `Exit.match`, `Result.match`, and `Option.match` pass each handler the payload (`value`, `error`, `defect`, `fiberId`); `Data.match` on a tagged union passes the whole variant. Adding an error to the workflow makes this translation incomplete until it has a handler. Keep defects observable without exposing their contents to clients. Interruption is a separate runtime outcome, not a business error.
+
+To recover from some errors and keep the rest, use `Data.matchPartial` inside `Result.orElse`. Handled tags leave the error type; a variant without a handler comes back as `Result.err(variant)`. Handler keys must name variants of the union.
+
+```ts
+const folder = Result.orElse(cached, (error) =>
+  Data.matchPartial(error, { FolderNotFound: () => Result.ok(emptyFolder) }),
+)
+// cached: Result<Folder, FolderNotFound | NotAMember>
+// folder: Result<Folder, NotAMember>
+```
+
+For a tagged union that is not an error, pass a third argument to receive the unhandled variants: `Data.matchPartial(state, { Loading: () => spinner }, (rest) => rest)` returns `spinner` or the other variants as they are. Write the handlers as an object literal: an object typed with only optional keys counts every key as handled.
 
 Use `Fx.gen("folders.get")` when only a name is needed. The object form also accepts static `fields`. Use `Log.withFields` or `Trace.span` to wrap an existing effect. Name a merged graph with `Layer.merge` when the application reuses it; `Provide.layers` also accepts several layers directly. Inputs the layers do not provide themselves stay on the result as requirements, so an outer `Provide.service` or `Provide.layers` can supply them: `pipe(workflow, Provide.layers(ConfigFromPort), Provide.service(Port, 8080))`.
 
@@ -526,6 +538,15 @@ const searchLabel = flow(
 Utility callbacks are synchronous. Promise values returned from mapping functions remain ordinary values, while chaining and tap callbacks reject Promise-returning functions. Use explicit Promise composition or `Fx` when operations must suspend.
 
 Convert between the two at the point where absence becomes an error: `Option.toResult(option, { onNone })`, `Result.fromNullable(value, { onNull })`, and `Result.toOption(result)`. Every `match` returns the union of its handler return types. `filter` narrows with a type guard, and `unwrapOr(container, undefined)` widens the result to `A | undefined`.
+
+`Result.fromTry(fn)` turns a throw into an `Err` holding a `Result.ThrownError`, a tagged error whose `cause` is the thrown value as it was thrown and whose `message` is the thrown `Error`'s message, or a description of any other thrown value. Pass `{ try, catch }` to map the throw to a domain error instead. A `catch` handler that throws is a bug: the throw escapes `fromTry`, and becomes a defect inside `Fx`.
+
+```ts
+import { Result } from "@understudy-build/fx"
+
+const config = Result.fromTry(() => JSON.parse(raw) as unknown)
+// => Result<unknown, Result.ThrownError>; config.error.cause is the SyntaxError
+```
 
 Yielding `Result.err` or `Option.none` inside `Fx.gen` short-circuits into the typed error channel.
 

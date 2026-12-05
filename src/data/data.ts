@@ -31,12 +31,14 @@
  */
 import { array as arrayImpl } from "./data.array.ts"
 import { DataContractError } from "./data.contract-error.ts"
-import { match as matchImpl } from "./data.match.ts"
-export type { MatchHandlers } from "./data.match.ts"
+import { match as matchImpl, matchPartial as matchPartialImpl } from "./data.match.ts"
+export type { MatchHandlers, PartialMatchHandlers } from "./data.match.ts"
 import { struct as structImpl } from "./data.struct.ts"
 import { TaggedError as TaggedErrorImpl } from "./data.tagged-error.ts"
 import { tagged as taggedImpl } from "./data.tagged.ts"
 export type {
+  AnyTaggedError,
+  SerializedTaggedError,
   TaggedErrorClass,
   TaggedErrorCore,
   TaggedErrorFactory,
@@ -95,7 +97,10 @@ export const ContractError = DataContractError
 export type ContractError = DataContractError
 
 /**
- * Construct tagged error classes.
+ * Construct tagged error classes. `message` comes from the payload or defaults
+ * to the tag, a payload `cause` joins the native cause chain and the stack, and
+ * `JSON.stringify` keeps the tag, payload, stack and cause. `MyError.is(value)`
+ * guards one class; `Data.TaggedError.is(value)` guards any tagged error.
  *
  * @example
  * ```ts
@@ -104,6 +109,8 @@ export type ContractError = DataContractError
  * class NotFoundError extends Data.TaggedError("NotFoundError")<{ id: string }> {}
  * const error = new NotFoundError({ id: "u1" })
  * // => { _tag: "NotFoundError", id: "u1" }
+ * NotFoundError.is(error)
+ * // => true
  * ```
  */
 export const TaggedError = TaggedErrorImpl
@@ -134,6 +141,25 @@ export const struct = structImpl
  * ```
  */
 export const match = matchImpl
+
+/**
+ * Match some variants of a tagged union. Handled tags leave the remainder
+ * type; unhandled variants go to `onUnhandled`, which defaults to `Result.err`.
+ *
+ * @example
+ * ```ts
+ * import { Data, Result } from "@understudy-build/fx"
+ *
+ * const profile = Result.orElse(loadProfile(id), (error) =>
+ *   Data.matchPartial(error, { NotFoundError: () => Result.ok(guestProfile) }),
+ * )
+ * // => Result<Profile, ValidationError>
+ *
+ * const view = Data.matchPartial(state, { Loading: () => "spinner" }, (rest) => rest)
+ * // => "spinner" | Loaded | Failed
+ * ```
+ */
+export const matchPartial = matchPartialImpl
 
 /**
  * Construct immutable-like tuples with stable structural behavior.

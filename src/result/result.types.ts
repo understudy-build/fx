@@ -1,6 +1,7 @@
 import type { Fx } from "../fx/fx.types.ts"
 import type { Pipeable } from "../shared/pipeable.ts"
 import type { Err, Ok, SyncCallback } from "../shared/type-utils.types.ts"
+import type { ThrownError } from "./result.thrown-error.ts"
 
 // ============================================================================
 // Result Type
@@ -31,12 +32,12 @@ export type FromTryOptions<T, E> = {
 
 /**
  * Overloaded type for `fromTry`.
- * Supports both simple callback and object form with custom catch.
- * Async overloads come first for proper overload resolution.
+ * The callback form fails with a `ThrownError` holding the thrown value; the
+ * object form fails with whatever its `catch` returns.
  */
 export type ResultFromTry = {
   <T, E>(options: FromTryOptions<T, E>): Result<T, E>
-  <T>(fn: () => T): Result<T, Error>
+  <T>(fn: () => T): Result<T, ThrownError>
 }
 
 // ============================================================================
