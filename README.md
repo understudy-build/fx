@@ -435,6 +435,13 @@ const filtersChanged = (previous: Filters, input: unknown) =>
 
 Data values hold primitives, arrays and plain records only, so a `struct` or `tagged` field such as `Schema.date()` fails to type-check.
 
+`Schema.error(ErrorClass, fields)` describes a `Data.TaggedError` class. The wire form is `{ _tag, ...fields }` and decoding builds an instance, so a decoded error can be yielded in `Fx.gen`:
+
+```ts
+class FolderNotFound extends Data.TaggedError("FolderNotFound")<{ readonly folderId: FolderId }> {}
+const FolderNotFoundSchema = Schema.error(FolderNotFound, { folderId: FolderId })
+```
+
 ### Guards
 
 `Schema.is(schema, value)` checks a value in place. `Schema.refine(schema)` keeps the value's existing shape through higher-order APIs such as `items.filter(Schema.refine(Admin))`. Guards never run transforms, so they only accept schemas whose decoded type is their encoded type: `Schema.is(Schema.date(), value)` fails to type-check. For `struct` and `tagged` schemas, `is` also requires the value to be a Data value already.
