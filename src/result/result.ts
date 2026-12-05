@@ -81,7 +81,8 @@ export {
    * import { Result } from "@understudy-build/fx"
    *
    * const parsed = Result.fromTry(() => JSON.parse("{"))
-   * if (Result.isErr(parsed) && Result.ThrownError.is(parsed.error)) console.error(parsed.error.cause)
+   * if (Result.isErr(parsed)) console.error(parsed.error.cause)
+   * // => the SyntaxError JSON.parse threw
    * ```
    */
   ThrownError,

@@ -115,7 +115,7 @@ const serializeTagged = (error: Readonly<AnyTaggedError>, seen: ReadonlyArray<un
  * }> {}
  * const failed = new QueryFailed({ query: sql, message: "orders lookup failed", cause: pgError })
  * failed.stack // "QueryFailed: orders lookup failed\n    at …\n  Caused by: Error: connection refused\n      at …"
- * JSON.stringify(failed) // {"query":"…","_tag":"QueryFailed","name":"QueryFailed","message":"orders lookup failed","stack":"…","cause":{…}}
+ * JSON.stringify(failed) // {"_tag":"QueryFailed","name":"QueryFailed","message":"orders lookup failed","query":"…","stack":"…","cause":{…}}
  *
  * // Direct yielding in Fx.gen computation
  * const program = Fx.gen(function* () {
