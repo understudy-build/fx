@@ -33,10 +33,9 @@ import { getRuntimeState, updateRuntimeState, withRuntimeState } from "../fx/fx.
 import type { Fx } from "../fx/fx.types.ts"
 import { makePrimitiveLayer } from "../layer/layer.internal.ts"
 import type { Layer } from "../layer/layer.types.ts"
-import type { Span } from "../trace/trace.ts"
 import { operationLogObserver } from "./log.internal.ts"
 
-/* oxlint-disable no-unsafe-type-assertion -- Log reads typed values out of internal runtime state slots. */
+/* oxlint-disable no-unsafe-type-assertion -- The scoped helpers erase their generic Fx signature to share one implementation. */
 
 /**
  * Supported log event levels.
@@ -143,26 +142,6 @@ const threshold = (options: Options | undefined, write: (event: Event) => void):
   }
 }
 
-const isLogger = (value: unknown): value is Logger =>
-  typeof value === "object" && value !== null && "log" in value && typeof value.log === "function"
-
-const isSpan = (value: unknown): value is Span =>
-  typeof value === "object" && value !== null && "context" in value && "event" in value
-
-const runtimeLoggers = (loggers: ReadonlyArray<unknown>): ReadonlyArray<Logger> => loggers.filter(isLogger)
-
-const runtimeTrace = (span: unknown): Event["trace"] => {
-  if (!isSpan(span)) {
-    return undefined
-  }
-
-  return {
-    traceId: span.context.traceId,
-    spanId: span.context.spanId,
-    spanName: span.name,
-  }
-}
-
 /**
  * Emit one log event at the given level.
  *
@@ -187,31 +166,33 @@ const runtimeTrace = (span: unknown): Event["trace"] => {
 export const emit = (level: Level, message: string, fields?: Fields): Fx<void> =>
   makeFx(function* () {
     const state = yield* getRuntimeState()
+    const span = state.trace.current
     const now = Date.now()
     const event: Event = {
       timestamp: new Date(now),
       level,
       message,
       fields: {
-        ...state.logFields,
+        ...state.log.fields,
         ...fields,
       },
-      timings: state.timings.map((timing) => ({
+      timings: state.log.timings.map((timing) => ({
         label: timing.label,
         elapsedMs: now - timing.startedAt,
       })),
-      trace: runtimeTrace(state.currentSpan),
+      trace:
+        span === undefined
+          ? undefined
+          : { traceId: span.context.traceId, spanId: span.context.spanId, spanName: span.name },
       fiberId: state.fiberId,
     }
 
-    if (isSpan(state.currentSpan)) {
-      state.currentSpan.event(`log.${level}`, {
-        message,
-        ...event.fields,
-      })
-    }
+    span?.event(`log.${level}`, {
+      message,
+      ...event.fields,
+    })
 
-    for (const logger of runtimeLoggers(state.loggers)) {
+    for (const logger of state.log.loggers) {
       try {
         logger.log(event)
       } catch {
@@ -306,7 +287,7 @@ export const error = (message: string, fields?: Fields): Fx<void> => emit("error
 export const annotate = (fields: Fields): Fx<void> =>
   updateRuntimeState((state) => ({
     ...state,
-    logFields: { ...state.logFields, ...fields },
+    log: { ...state.log, fields: { ...state.log.fields, ...fields } },
   }))
 
 /**
@@ -332,10 +313,7 @@ export const withFields = (fields: Fields): WithFields =>
   ((fx: Fx<unknown, unknown, unknown>) =>
     withRuntimeState(fx, (state) => ({
       ...state,
-      logFields: {
-        ...state.logFields,
-        ...fields,
-      },
+      log: { ...state.log, fields: { ...state.log.fields, ...fields } },
     }))) as WithFields
 
 /**
@@ -364,13 +342,7 @@ export const withTiming = (label: string): WithTiming =>
   ((fx: Fx<unknown, unknown, unknown>) =>
     withRuntimeState(fx, (state) => ({
       ...state,
-      timings: [
-        ...state.timings,
-        {
-          label,
-          startedAt: Date.now(),
-        },
-      ],
+      log: { ...state.log, timings: [...state.log.timings, { label, startedAt: Date.now() }] },
     }))) as WithTiming
 
 /**
@@ -448,8 +420,11 @@ export const layer = (loggers: Logger | ReadonlyArray<Logger>): Layer<never> =>
         const installed: ReadonlyArray<Logger> = Array.isArray(loggers) ? loggers : [loggers]
         yield* updateRuntimeState((state) => ({
           ...state,
-          loggers: [...state.loggers, ...installed],
-          operationObservers: [...state.operationObservers, ...installed.map(operationLogObserver)],
+          log: { ...state.log, loggers: [...state.log.loggers, ...installed] },
+          operation: {
+            ...state.operation,
+            observers: [...state.operation.observers, ...installed.map(operationLogObserver)],
+          },
         }))
         return Context.empty()
       }),

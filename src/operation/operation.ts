@@ -78,7 +78,7 @@ export const observerLayer = (observers: Observer | ReadonlyArray<Observer>): La
         const installed: ReadonlyArray<Observer> = Array.isArray(observers) ? observers : [observers]
         yield* updateRuntimeState((state) => ({
           ...state,
-          operationObservers: [...state.operationObservers, ...installed],
+          operation: { ...state.operation, observers: [...state.operation.observers, ...installed] },
         }))
         return Context.empty()
       }),

@@ -2,7 +2,7 @@ import type { Exit } from "../exit/exit.ts"
 import { withRuntimeState } from "../fx/fx.runtime.ts"
 import type { RuntimeState } from "../fx/fx.runtime.ts"
 import type { Fx } from "../fx/fx.types.ts"
-import type { SpanKind } from "../trace/trace.ts"
+import type { Span, SpanKind } from "../trace/trace.ts"
 import type { Event, Fields, Observer, TraceContext } from "./operation.ts"
 
 type Options = {
@@ -11,10 +11,8 @@ type Options = {
   readonly fields: Fields
 }
 
-const OperationFrameTypeId: unique symbol = Symbol("@understudy-build/fx/OperationFrame")
-
-type Frame = Options & {
-  readonly [OperationFrameTypeId]: true
+/** An operation in progress, as lifecycle events describe it. */
+export type Frame = Options & {
   readonly startedAt: number
   readonly startedAtMonotonic: number
   readonly observers: ReadonlyArray<Observer>
@@ -22,28 +20,17 @@ type Frame = Options & {
   readonly fiberId: number | undefined
 }
 
-const isFrame = (value: unknown): value is Frame =>
-  typeof value === "object" && value !== null && OperationFrameTypeId in value
-
-const isObserver = (value: unknown): value is Observer =>
-  typeof value === "object" && value !== null && "observe" in value && typeof value.observe === "function"
-
-const isSpan = (
-  value: unknown,
-): value is { readonly name: string; readonly context: { readonly traceId: string; readonly spanId: string } } =>
-  typeof value === "object" && value !== null && "name" in value && "context" in value
-
-const traceContext = (state: RuntimeState): TraceContext =>
-  isSpan(state.currentSpan)
-    ? {
-        traceId: state.currentSpan.context.traceId,
-        spanId: state.currentSpan.context.spanId,
-        spanName: state.currentSpan.name,
+const traceContext = (span: Span | undefined): TraceContext =>
+  span === undefined
+    ? undefined
+    : {
+        traceId: span.context.traceId,
+        spanId: span.context.spanId,
+        spanName: span.name,
       }
-    : undefined
 
 const timings = (state: RuntimeState, timestamp: number) =>
-  state.timings.map((timing) => ({
+  state.log.timings.map((timing) => ({
     label: timing.label,
     elapsedMs: timestamp - timing.startedAt,
   }))
@@ -60,15 +47,14 @@ const notify = (observers: ReadonlyArray<Observer>, event: Event): void => {
 
 const start = (options: Options, state: RuntimeState): RuntimeState => {
   const startedAt = Date.now()
-  const observers = state.operationObservers.filter(isObserver)
+  const { observers } = state.operation
   const frame: Frame = {
     ...options,
-    fields: Object.freeze({ ...state.logFields, ...options.fields }),
-    [OperationFrameTypeId]: true,
+    fields: Object.freeze({ ...state.log.fields, ...options.fields }),
     startedAt,
     startedAtMonotonic: globalThis.performance.now(),
     observers,
-    trace: traceContext(state),
+    trace: traceContext(state.trace.current),
     fiberId: state.fiberId,
   }
 
@@ -85,13 +71,13 @@ const start = (options: Options, state: RuntimeState): RuntimeState => {
 
   return {
     ...state,
-    operations: [...state.operations, frame],
+    operation: { ...state.operation, frames: [...state.operation.frames, frame] },
   }
 }
 
 const complete = (exit: Exit<unknown, unknown>, state: RuntimeState): void => {
-  const frame = state.operations.at(-1)
-  if (!isFrame(frame)) return
+  const frame = state.operation.frames.at(-1)
+  if (frame === undefined) return
 
   const completedAt = Date.now()
   notify(frame.observers, {

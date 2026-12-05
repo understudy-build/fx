@@ -2,20 +2,18 @@ import * as Context from "../context/context.ts"
 import type { Context as ContextType } from "../context/context.ts"
 import { ok as exitOk, err as exitErr, defect as exitDefect, interrupted as exitInterrupted } from "../exit/exit.ts"
 import type { Exit, FinalizationDefect } from "../exit/exit.ts"
+import * as LogState from "../log/log.state.ts"
+import * as OperationState from "../operation/operation.state.ts"
 import { NoSuchElementError } from "../option/option.types.ts"
 import { ok as resultOk } from "../result/result.ts"
 import type { Result as ResultType } from "../result/result.types.ts"
 import { asTag, resolveService } from "../service/service-resolution.ts"
 import type { Tag as ServiceTag } from "../service/service.ts"
+import * as TraceState from "../trace/trace.state.ts"
 import { isFx, makeFx } from "./fx.make.ts"
 import type { Fx, FxYield } from "./fx.types.ts"
 
 /* oxlint-disable no-await-in-loop, typescript-eslint/no-unsafe-type-assertion, typescript-eslint/require-await -- The runtime driver crosses erased generator boundaries and must rehydrate typed success/error/runtime instruction channels. */
-
-type Timing = {
-  readonly label: string
-  readonly startedAt: number
-}
 
 /**
  * Answer a service request that the current services do not contain, or
@@ -29,17 +27,10 @@ export type RuntimeState = {
   readonly resolveMissing: ResolveMissing | undefined
   readonly fiberId: number | undefined
   readonly fiber: InternalFiber<unknown, unknown> | undefined
-  readonly loggers: ReadonlyArray<unknown>
-  readonly logFields: Record<string, unknown>
-  readonly timings: ReadonlyArray<Timing>
-  readonly operationObservers: ReadonlyArray<unknown>
-  readonly operations: ReadonlyArray<unknown>
-  readonly tracer: unknown
-  readonly currentSpan: unknown
-  readonly currentLocalSpan: unknown
-  readonly spanAttributes: Record<string, unknown>
-  readonly spanLinks: ReadonlyArray<unknown>
   readonly interruptionMask: number
+  readonly log: LogState.State
+  readonly trace: TraceState.State
+  readonly operation: OperationState.State
 }
 
 type Outcome<A, E> = {
@@ -182,17 +173,10 @@ const initialState = (): RuntimeState => ({
   resolveMissing: undefined,
   fiberId: undefined,
   fiber: undefined,
-  loggers: [],
-  logFields: {},
-  timings: [],
-  operationObservers: [],
-  operations: [],
-  tracer: undefined,
-  currentSpan: undefined,
-  currentLocalSpan: undefined,
-  spanAttributes: {},
-  spanLinks: [],
   interruptionMask: 0,
+  log: LogState.initial,
+  trace: TraceState.initial,
+  operation: OperationState.initial,
 })
 
 let fiberIdCounter = 0
@@ -214,18 +198,6 @@ const FinalizationDefectTypeId: unique symbol = Symbol("Fx.FinalizationDefect")
 type RuntimeFinalizationDefect = FinalizationDefect & {
   readonly [FinalizationDefectTypeId]: true
 }
-
-const copyRuntimeState = (state: RuntimeState): RuntimeState => ({
-  ...state,
-  loggers: [...state.loggers],
-  logFields: { ...state.logFields },
-  timings: [...state.timings],
-  operationObservers: [...state.operationObservers],
-  operations: [...state.operations],
-  currentLocalSpan: undefined,
-  spanAttributes: { ...state.spanAttributes },
-  spanLinks: [...state.spanLinks],
-})
 
 const isFinalizationDefect = (value: unknown): value is FinalizationDefect =>
   typeof value === "object" &&
@@ -312,9 +284,12 @@ class InternalFiber<A, E> implements RuntimeFiber<A, E> {
     await Promise.resolve()
 
     const state: RuntimeState = {
-      ...copyRuntimeState(inheritedState),
+      ...inheritedState,
       fiberId: this.id,
       fiber: this as InternalFiber<unknown, unknown>,
+      log: LogState.fork(inheritedState.log),
+      trace: TraceState.fork(inheritedState.trace),
+      operation: OperationState.fork(inheritedState.operation),
     }
 
     const outcome = await drainAsync(interpret(fx, state))
@@ -363,13 +338,6 @@ export const resolveMissingWith =
   (state: RuntimeState): RuntimeState => ({
     ...state,
     resolveMissing: (request) => resolve(request) ?? state.resolveMissing?.(request),
-  })
-
-export const setRuntimeTracer =
-  (tracer: unknown) =>
-  (state: RuntimeState): RuntimeState => ({
-    ...state,
-    tracer,
   })
 
 /** An Fx that yields one instruction to the interpreter and returns what it answers. */
@@ -916,9 +884,9 @@ export function runRoot<A, E>(fx: Fx<A, E, unknown>, shared: RuntimeState): Runt
     {
       ...initialState(),
       services: shared.services,
-      loggers: shared.loggers,
-      operationObservers: shared.operationObservers,
-      tracer: shared.tracer,
+      log: LogState.root(shared.log),
+      trace: TraceState.root(shared.trace),
+      operation: OperationState.root(shared.operation),
     },
     true,
   )

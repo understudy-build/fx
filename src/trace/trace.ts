@@ -29,13 +29,13 @@
 import * as Context from "../context/context.ts"
 import type { Exit } from "../exit/exit.ts"
 import { isFx, makeFx } from "../fx/fx.make.ts"
-import { getRuntimeState, setRuntimeTracer, updateRuntimeState, withRuntimeState } from "../fx/fx.runtime.ts"
+import { getRuntimeState, updateRuntimeState, withRuntimeState } from "../fx/fx.runtime.ts"
 import type { RuntimeState } from "../fx/fx.runtime.ts"
 import type { Fx } from "../fx/fx.types.ts"
 import { makePrimitiveLayer } from "../layer/layer.internal.ts"
 import type { Layer } from "../layer/layer.types.ts"
 
-/* oxlint-disable no-unsafe-type-assertion -- Trace bridges internal runtime state slots to public typed tracing APIs. */
+/* oxlint-disable no-unsafe-type-assertion -- The scoped helpers erase their generic Fx signature to share one implementation. */
 
 /**
  * Span kind used when creating spans.
@@ -287,28 +287,17 @@ export const memory = (): Memory => {
   }
 }
 
-const isTracer = (value: unknown): value is Tracer =>
-  typeof value === "object" && value !== null && "startSpan" in value && typeof value.startSpan === "function"
-
-const isSpan = (value: unknown): value is Span =>
-  typeof value === "object" && value !== null && "context" in value && "attribute" in value && "event" in value
-
-const currentTracer = (stateTracer: unknown): Tracer => (isTracer(stateTracer) ? stateTracer : ids)
-
 const makeSpan = (state: RuntimeState, name: string, options?: SpanOptions): Span => {
-  const tracer = currentTracer(state.tracer)
-  const parent =
-    options?.parent === "none"
-      ? undefined
-      : (options?.parent ?? (isSpan(state.currentSpan) ? state.currentSpan : undefined))
+  const tracer = state.trace.tracer ?? ids
+  const parent = options?.parent === "none" ? undefined : (options?.parent ?? state.trace.current)
   const startOptions: Parameters<Tracer["startSpan"]>[0] = {
     name,
     kind: options?.kind ?? "internal",
     attributes: {
-      ...state.spanAttributes,
+      ...state.trace.attributes,
       ...options?.attributes,
     },
-    links: [...(state.spanLinks as ReadonlyArray<Link>), ...(options?.links ?? [])],
+    links: [...(options?.links ?? [])],
     ...(parent === undefined ? {} : { parent }),
   }
   return tracer.startSpan(startOptions)
@@ -355,18 +344,11 @@ function openSpan<A, E, R>(name: string, fx: Fx<A, E, R>, options?: SpanOptions)
     fx,
     (state) => {
       const opened = makeSpan(state, name, options)
-      return {
-        ...state,
-        currentSpan: opened,
-        currentLocalSpan: opened,
-        spanLinks: [],
-      }
+      return { ...state, trace: { ...state.trace, current: opened, local: opened } }
     },
     {
       onExit: (exit, state) => {
-        if (isSpan(state.currentLocalSpan)) {
-          state.currentLocalSpan.end(exit)
-        }
+        state.trace.local?.end(exit)
       },
     },
   )
@@ -393,9 +375,10 @@ function openSpan<A, E, R>(name: string, fx: Fx<A, E, R>, options?: SpanOptions)
  */
 export const set = (attributes: Record<string, unknown>): Fx<void> =>
   updateRuntimeState((state) => {
-    if (isSpan(state.currentLocalSpan)) {
+    const { local } = state.trace
+    if (local !== undefined) {
       for (const [key, value] of Object.entries(attributes)) {
-        state.currentLocalSpan.attribute(key, value)
+        local.attribute(key, value)
       }
     }
 
@@ -424,10 +407,7 @@ export const withAttributes = (attributes: Record<string, unknown>): WithAttribu
   ((fx: Fx<unknown, unknown, unknown>) =>
     withRuntimeState(fx, (state) => ({
       ...state,
-      spanAttributes: {
-        ...state.spanAttributes,
-        ...attributes,
-      },
+      trace: { ...state.trace, attributes: { ...state.trace.attributes, ...attributes } },
     }))) as WithAttributes
 
 /**
@@ -450,9 +430,7 @@ export const withAttributes = (attributes: Record<string, unknown>): WithAttribu
  */
 export const event = (name: string, attributes?: Record<string, unknown>): Fx<void> =>
   updateRuntimeState((state) => {
-    if (isSpan(state.currentLocalSpan)) {
-      state.currentLocalSpan.event(name, attributes)
-    }
+    state.trace.local?.event(name, attributes)
     return state
   })
 
@@ -478,7 +456,7 @@ export const event = (name: string, attributes?: Record<string, unknown>): Fx<vo
 export const current = (): Fx<Span | undefined> =>
   makeFx<Span | undefined>(function* () {
     const state = yield* getRuntimeState()
-    return isSpan(state.currentLocalSpan) ? state.currentLocalSpan : undefined
+    return state.trace.local
   })
 
 /**
@@ -502,7 +480,7 @@ export const current = (): Fx<Span | undefined> =>
 export const spanContext = (): Fx<SpanContext | undefined> =>
   makeFx(function* () {
     const state = yield* getRuntimeState()
-    return isSpan(state.currentSpan) ? state.currentSpan.context : undefined
+    return state.trace.current?.context
   })
 
 /**
@@ -531,7 +509,7 @@ export const layer = (tracer: Tracer): Layer<never> =>
     outputs: [],
     build: (): Fx<Context.Context> =>
       makeFx(function* () {
-        yield* updateRuntimeState(setRuntimeTracer(tracer))
+        yield* updateRuntimeState((state) => ({ ...state, trace: { ...state.trace, tracer } }))
         return Context.empty()
       }),
   })
