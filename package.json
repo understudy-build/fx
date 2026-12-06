@@ -72,10 +72,6 @@
       "types": "./dist/log/index.d.ts",
       "default": "./dist/log/index.js"
     },
-    "./multithread": {
-      "types": "./dist/multithread/index.d.ts",
-      "default": "./dist/multithread/index.js"
-    },
     "./option": {
       "types": "./dist/option/index.d.ts",
       "default": "./dist/option/index.js"
@@ -116,9 +112,21 @@
       "types": "./dist/service/index.d.ts",
       "default": "./dist/service/index.js"
     },
+    "./stream": {
+      "types": "./dist/stream/index.d.ts",
+      "default": "./dist/stream/index.js"
+    },
     "./trace": {
       "types": "./dist/trace/index.d.ts",
       "default": "./dist/trace/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker/index.d.ts",
+      "default": "./dist/worker/index.js"
+    },
+    "./worker/node": {
+      "types": "./dist/worker/node/index.d.ts",
+      "default": "./dist/worker/node/index.js"
     },
     "./runtime": {
       "types": "./dist/runtime/index.d.ts",
@@ -150,7 +158,6 @@
     "@changesets/cli": "3.0.3",
     "@types/node": "^26.6.6",
     "knip": "^6.51.1",
-    "multithreading": "^0.3.52",
     "oxfmt": "^0.77.0",
     "oxlint": "1.92.0",
     "oxlint-tsgolint": "^7.0.2008",
@@ -159,14 +166,6 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "valibot": "^1.6.0",
     "vitest": "^5.1.1"
-  },
-  "peerDependencies": {
-    "multithreading": "^0.3.50"
-  },
-  "peerDependenciesMeta": {
-    "multithreading": {
-      "optional": true
-    }
   },
   "engines": {
     "node": ">=24.11.0"

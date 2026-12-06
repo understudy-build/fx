@@ -36,6 +36,8 @@ const ping = Api.get("/ping", { success: Schema.object({ ok: Schema.boolean() })
 export const document = Api.openapi([ping], { info: { title: "API", version: "1" } });
 export const call = Api.call(ping);`,
   node: `import { Node } from "@understudy-build/fx/http/node"; ${http} export const layer = Node.serve(Server.respond(app, {}));`,
+  worker: `import { Worker } from "@understudy-build/fx/worker"; export const double = Worker.fn((n) => n * 2); export const pool = Worker.webPool({ maxWorkers: 2 });`,
+  workerNode: `import { Worker } from "@understudy-build/fx/worker"; import { NodeWorker } from "@understudy-build/fx/worker/node"; export const double = Worker.fn((n) => n * 2); export const pool = NodeWorker.pool({ maxWorkers: 2 });`,
 }
 /** @type {Record<string, {bytes: number, external: string[], modules: string[]}>} */
 const reports = {}
@@ -46,7 +48,7 @@ const report = {
   target: "node24.11",
   format: "esm",
   minify: true,
-  externalPolicy: ["node:*", "multithreading"],
+  externalPolicy: ["node:*"],
   fixtures: reports,
   directNode: { modules: directModules },
 }
@@ -64,7 +66,7 @@ try {
       input: entry,
       platform: "node",
       transform: { target: "node24.11" },
-      external: (id) => id.startsWith("node:") || id === "multithreading",
+      external: (id) => id.startsWith("node:"),
     })
     try {
       const generated = await bundle.generate({ format: "esm", minify: true })
@@ -75,14 +77,17 @@ try {
       )
       const external = [...new Set(chunks.flatMap((chunk) => chunk.imports.concat(chunk.dynamicImports)))]
       report.fixtures[name] = { bytes: Buffer.byteLength(code), external, modules }
-      assert.ok(!external.includes("multithreading"), `${name} requires the optional multithreading peer`)
       assert.ok(!/valibot|zod/u.test(code), `${name} pulled in a schema provider`)
-      if (name === "utility" || name === "runtime" || name === "schema")
+      if (name === "utility" || name === "runtime" || name === "schema") {
         assert.ok(!modules.some((id) => id.startsWith("dist/http/")), `${name} reaches http code`)
-      // The http entry runs on any fetch host: no Node module.
-      if (name === "server" || name === "client" || name === "api")
+        assert.ok(!modules.some((id) => id.startsWith("dist/worker/")), `${name} reaches worker code`)
+      }
+      // Platform-agnostic entries run on any host: no Node module.
+      if (name === "server" || name === "client" || name === "api" || name === "worker")
         assert.deepEqual(external, [], `${name} requires an external module`)
       if (name === "node") assert.ok(external.includes("node:http"), "Node.serve must listen with node:http")
+      if (name === "workerNode")
+        assert.ok(external.includes("node:worker_threads"), "NodeWorker must use node:worker_threads")
     } finally {
       await bundle.close()
     }
@@ -104,6 +109,10 @@ try {
   assert.ok(
     !report.directNode.modules.some((file) => file.startsWith("dist/http/")),
     "Direct Node root import reaches http code",
+  )
+  assert.ok(
+    !report.directNode.modules.some((file) => file.startsWith("dist/worker/")),
+    "Direct Node root import reaches worker code",
   )
   execFileSync(
     process.execPath,
@@ -130,6 +139,21 @@ try {
       const response = await fetch("http://127.0.0.1:" + address.value.port + "/");
       assert.deepEqual(await response.json(), { ok: true });
       await opened.value.close();`,
+    ],
+    { cwd: temporary },
+  )
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import assert from "node:assert/strict";
+      import { Fx, Provide } from "@understudy-build/fx";
+      import { Worker } from "@understudy-build/fx/worker";
+      import { NodeWorker } from "@understudy-build/fx/worker/node";
+      const double = Worker.fn((n) => n * 2);
+      const exit = await Fx.runPromise(Provide.layers(NodeWorker.pool({ maxWorkers: 1 }))(double(21)));
+      assert.deepEqual(exit, { _tag: "Ok", value: 42 });`,
     ],
     { cwd: temporary },
   )
