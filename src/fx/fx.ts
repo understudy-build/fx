@@ -338,14 +338,19 @@ type FxGenScopeOptions<Params extends ReadonlyArray<unknown> = readonly []> =
   | SpanScopeConfig<Params>
 type FxGenScopeConfig<Params extends ReadonlyArray<unknown> = readonly []> = string | FxGenScopeOptions<Params>
 
-type FxGenOperationFactory = {
-  <Yielded, A>(
-    generatorFn: () => Generator<Yielded, A, unknown>,
-  ): Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-  <P extends [unknown, ...unknown[]], Yielded, A>(
-    generatorFn: (...params: P) => Generator<Yielded, A, unknown>,
-  ): (...params: P) => Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-}
+type FxGenFn = (...params: never[]) => Generator<unknown, unknown, never>
+
+type FxGenResult<P extends ReadonlyArray<unknown>, Yielded, A> = [P] extends [readonly []]
+  ? Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
+  : (...params: P) => Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
+
+type FxGenReturn<F extends FxGenFn> = F extends (
+  ...params: infer P extends ReadonlyArray<unknown>
+) => Generator<infer Yielded, infer A, unknown>
+  ? FxGenResult<P, Yielded, A>
+  : never
+
+type FxGenOperationFactory = <F extends FxGenFn>(generatorFn: F) => FxGenReturn<F>
 
 type FxGenZeroArgOperationFactory = {
   <Yielded, A>(
@@ -353,7 +358,7 @@ type FxGenZeroArgOperationFactory = {
   ): Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
 }
 
-type FxGenParameterizedOperationFactory<Params extends ReadonlyArray<unknown>> = Params extends readonly []
+type FxGenParameterizedOperationFactory<Params extends ReadonlyArray<unknown>> = [Params] extends [readonly []]
   ? FxGenZeroArgOperationFactory
   : {
       <Yielded, A>(
@@ -427,6 +432,54 @@ function applyFxGenScope<A, E, R, Params extends ReadonlyArray<unknown>>(
 }
 
 /**
+ * Check whether a function declares any parameters, including default and rest
+ * parameters that `Function.prototype.length` excludes.
+ */
+const hasDeclaredParameters = (fn: (...args: never[]) => unknown): boolean => {
+  if (fn.length > 0) return true
+
+  const source = Function.prototype.toString.call(fn)
+  let index = 0
+  const skipIgnored = (): void => {
+    while (index < source.length) {
+      const char = source[index]!
+      if (/\s/.test(char)) {
+        index += 1
+        continue
+      }
+      if (char === "/" && source[index + 1] === "/") {
+        index += 2
+        while (index < source.length && source[index] !== "\n" && source[index] !== "\r") {
+          index += 1
+        }
+        continue
+      }
+      if (char === "/" && source[index + 1] === "*") {
+        index += 2
+        while (index < source.length && !(source[index] === "*" && source[index + 1] === "/")) {
+          index += 1
+        }
+        index += 2
+        continue
+      }
+      break
+    }
+  }
+
+  while (index < source.length) {
+    skipIgnored()
+    if (source[index] === "(") {
+      index += 1
+      break
+    }
+    index += 1
+  }
+
+  skipIgnored()
+  return index < source.length && source[index] !== ")"
+}
+
+/**
  * Create an operation-scoped generator factory.
  *
  * The returned factory accepts the same zero-argument and parameterized
@@ -452,12 +505,14 @@ function fxGen<Params extends ReadonlyArray<unknown>>(
 
 /**
  * Create a composable computation from an ordinary generator function.
+ * A generator with parameters returns a factory function that produces an Fx.
  * Asynchronous work is yielded as Fx values created by Promise adapters.
  *
+ * @template P - The generator parameter tuple (empty for a direct Fx)
  * @template Yielded - The type of values yielded by the generator
  * @template A - The success value type
  * @param generatorFn - A function that returns an ordinary generator
- * @returns Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
+ * @returns Fx for zero-parameter generators, or a factory function returning Fx
  *
  * @example
  * ```ts
@@ -471,51 +526,13 @@ function fxGen<Params extends ReadonlyArray<unknown>>(
  * // => { _tag: "Ok", value: 3000 }
  * ```
  */
-function fxGen<Yielded, A>(
-  generatorFn: () => Generator<Yielded, A, unknown>,
-): Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-function fxGen<Yielded, A>(
-  operation: string,
-  generatorFn: () => Generator<Yielded, A, unknown>,
-): Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-function fxGen<Yielded, A>(
-  options: FxGenScopeOptions,
-  generatorFn: () => Generator<Yielded, A, unknown>,
-): Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-/**
- * Create a composable computation from an ordinary generator function that takes parameters.
- * Returns a factory function that produces an Fx.
- *
- * @template P - The parameter types (must be non-empty)
- * @template Yielded - The type of values yielded by the generator
- * @template A - The success value type
- * @param generatorFn - A function that takes parameters and returns an ordinary generator
- * @returns A factory function that produces Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
- *
- * @example
- * ```ts
- * import { Fx, Provide, Service } from "@understudy-build/fx"
- *
- * const Port = Service.tag<number>()("Port")
- * const describePort = Fx.gen(function* (label: string) {
- *   const port = yield* Port
- *   return `${label}:${port}`
- * })
- * const exit = Fx.runSync(Provide.service(Port, 3000)(describePort("port")))
- * // => { _tag: "Ok", value: "port:3000" }
- * ```
- */
-function fxGen<P extends [unknown, ...unknown[]], Yielded, A>(
-  generatorFn: (...params: P) => Generator<Yielded, A, unknown>,
-): (...params: P) => Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-function fxGen<P extends [unknown, ...unknown[]], Yielded, A>(
-  operation: string,
-  generatorFn: (...params: P) => Generator<Yielded, A, unknown>,
-): (...params: P) => Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
-function fxGen<P extends [unknown, ...unknown[]], Yielded, A>(
+function fxGen<F extends FxGenFn>(generatorFn: F): FxGenReturn<F>
+function fxGen<F extends FxGenFn>(operation: string, generatorFn: F): FxGenReturn<F>
+function fxGen<F extends FxGenFn>(options: FxGenScopeOptions, generatorFn: F): FxGenReturn<F>
+function fxGen<P extends ReadonlyArray<unknown>, Yielded, A>(
   options: FxGenScopeOptions<P>,
   generatorFn: (...params: P) => Generator<Yielded, A, unknown>,
-): (...params: P) => Fx<A, FxGenError<Yielded>, FxGenRequirements<Yielded>>
+): FxGenResult<P, Yielded, A>
 /**
  * Implementation of Fx.gen. Parameterized generators return a factory.
  */
@@ -546,7 +563,7 @@ function fxGen(...args: any[]): any {
     return applyFxGenScope(fx, scopeConfig, params)
   }
 
-  return generatorFn.length > 0 ? (...params: unknown[]) => make(params) : make([])
+  return hasDeclaredParameters(generatorFn) ? (...params: unknown[]) => make(params) : make([])
 }
 
 // ============================================================================
@@ -730,7 +747,8 @@ export const ensuring = fxEnsuring
 /**
  * Acquire a resource, use it, and release it with the use's `Exit`. Release
  * runs only when acquisition succeeded, whether use succeeds, fails, defects,
- * or is interrupted.
+ * or is interrupted. Acquisition is uninterruptible, so an acquired resource is
+ * always released.
  *
  * @example
  * ```ts
@@ -791,7 +809,7 @@ export const runFork = runtimeRunFork
  * // => Fiber.Fiber<number, never>
  * ```
  */
-export const fork = <A, E, R>(fx: Fx<A, E, R>): Fx<RuntimeFiber<A, E>> => forkFiber(fx as Fx<A, E, R>, false)
+export const fork = <A, E, R>(fx: Fx<A, E, R>): Fx<RuntimeFiber<A, E>, never, R> => forkFiber(fx, false)
 
 /**
  * Fork a detached fiber that snapshots the current runtime state.
@@ -808,7 +826,7 @@ export const fork = <A, E, R>(fx: Fx<A, E, R>): Fx<RuntimeFiber<A, E>> => forkFi
  * // => Fiber.Fiber<number, never>
  * ```
  */
-export const forkDetached = <A, E, R>(fx: Fx<A, E, R>): Fx<RuntimeFiber<A, E>> => forkFiber(fx as Fx<A, E, R>, true)
+export const forkDetached = <A, E, R>(fx: Fx<A, E, R>): Fx<RuntimeFiber<A, E>, never, R> => forkFiber(fx, true)
 
 /**
  * Cooperatively yield to the runtime and observe pending interruption.
