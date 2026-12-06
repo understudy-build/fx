@@ -11,6 +11,9 @@ function rewriteImports(source) {
   return source
     .replaceAll('"@understudy-build/fx/http/node"', JSON.stringify(join(root, "src/http/node/index.ts")))
     .replaceAll('"@understudy-build/fx/http"', JSON.stringify(join(root, "src/http/index.ts")))
+    .replaceAll('"@understudy-build/fx/worker/node"', JSON.stringify(join(root, "src/worker/node/index.ts")))
+    .replaceAll('"@understudy-build/fx/worker"', JSON.stringify(join(root, "src/worker/index.ts")))
+    .replaceAll('"@understudy-build/fx/stream"', JSON.stringify(join(root, "src/stream/index.ts")))
     .replaceAll('"@understudy-build/fx"', JSON.stringify(join(root, "src/index.ts")))
     .replaceAll('"vitest"', JSON.stringify(join(root, "node_modules/vitest/dist/index.js")))
 }

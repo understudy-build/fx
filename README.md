@@ -177,10 +177,11 @@ Listed contract errors decode back into the same `Data.TaggedError` via `Api.cal
 
 See [HTTP](./docs/http.md) for `Client` retries and tracing, `Server` routing and middleware, `Node.serve` graceful drain, and in-process testing.
 
-## Observability and worker threads
+## Observability, streams, and worker threads
 
 - Logging and tracing live in fiber execution state rather than service requirements. Use `Fx.gen({ operation, kind, fields })`, `Log.layer(Log.json())`, `Log.annotate`, and `Trace.layer` / `Trace.memory()`. See [Observability](./docs/observability.md).
-- Offload self-contained CPU work to worker threads with `Multithread.fn`, `Multithread.map`, and `Multithread.layer` (requires the optional `multithreading` peer dependency and `SharedArrayBuffer`). See [Worker threads](./docs/multithread.md).
+- Pull-based, scoped `Stream` pipelines integrate with `Fx` and `Scope` (`Stream.fromIterable`, `Stream.fromAsyncIterable`, `Stream.fromReadableStream`, `Stream.unfold`, `Stream.mapFx`, `Stream.flatMap`, `Stream.take`, `Stream.runCollect`).
+- Offload CPU work and typed `Fx` / `Stream` modules to worker threads with `@understudy-build/fx/worker` and `@understudy-build/fx/worker/node` (`Worker.fn`, `Worker.map`, `Worker.define`, `NodeWorker.pool`, `NodeWorker.layer`, `NodeWorker.serve`, and in-process `Worker.inlinePool` / `Worker.inlineLayer`). See [Worker threads](./docs/worker.md).
 
 ## Standalone utilities
 
@@ -220,11 +221,11 @@ const uploads = Queue.make({ capacity: 100, concurrency: 4 })
 - [Schemas, brands, and data values](./docs/schema.md) (`Schema`, `Brand`, `Data`)
 - [HTTP](./docs/http.md) (`Client`, `Server`, `Api`, `Node`)
 - [Observability](./docs/observability.md) (`Log`, `Trace`, named operations)
-- [Worker threads](./docs/multithread.md) (`Multithread`)
+- [Worker threads](./docs/worker.md) (`Worker`, `NodeWorker`, `Stream`)
 
 ## Subpath imports
 
-Every module except HTTP is exported both from `@understudy-build/fx` and from its own subpath (`@understudy-build/fx/schema`, `@understudy-build/fx/result`, `@understudy-build/fx/queue`, and so on). HTTP is only exported from `@understudy-build/fx/http` and `@understudy-build/fx/http/node`.
+Every core module is exported both from `@understudy-build/fx` and from its own subpath (`@understudy-build/fx/schema`, `@understudy-build/fx/result`, `@understudy-build/fx/stream`, `@understudy-build/fx/queue`, and so on). HTTP and worker modules live only on optional subpaths: `@understudy-build/fx/http`, `@understudy-build/fx/http/node`, `@understudy-build/fx/worker`, and `@understudy-build/fx/worker/node`.
 
 ## License
 

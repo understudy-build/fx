@@ -63,6 +63,7 @@ import {
 } from "./fx.runtime.ts"
 import type { RuntimeFiber } from "./fx.runtime.ts"
 import type { Fx, ValueOf, ErrorOf, RequirementsOf } from "./fx.types.ts"
+import { AllFailedError as fxAllFailedError, firstSuccess as fxFirstSuccess, race as fxRace } from "./race.ts"
 export type { Finalizer, Release } from "./fx.lifecycle.ts"
 export { AsyncBoundaryError } from "./fx.runtime.ts"
 export type { RunOptions } from "./fx.runtime.ts"
@@ -919,6 +920,25 @@ export const forEach = fxForEach
  * ```
  */
 export const forEachDiscard = fxForEachDiscard
+
+/**
+ * Every effect given to `Fx.firstSuccess` failed with `Err`; `errors` preserves
+ * input order.
+ */
+export const AllFailedError = fxAllFailedError
+export type AllFailedError<E = unknown> = fxAllFailedError<E>
+
+/**
+ * Settle with the first effect to finish, success or failure, and interrupt
+ * the rest.
+ */
+export const race = fxRace
+
+/**
+ * Settle with the first effect to succeed and interrupt the rest. If every
+ * effect fails with `Err`, fail with `Fx.AllFailedError` in input order.
+ */
+export const firstSuccess = fxFirstSuccess
 
 /**
  * Alias for `Result.ok` in `Fx` namespace.

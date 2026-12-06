@@ -61,7 +61,7 @@
             "patterns": [
               {
                 "group": ["node:*"],
-                "message": "fx runs on any fetch host. Node APIs belong in src/http/node."
+                "message": "fx core runs on any host. Node APIs belong in src/http/node or src/worker/node."
               }
             ]
           }
@@ -69,7 +69,7 @@
       }
     },
     {
-      "files": ["src/http/node/**", "src/**/tests/**"],
+      "files": ["src/http/node/**", "src/worker/node/**", "src/**/tests/**"],
       "rules": {
         "no-restricted-imports": "off"
       }
