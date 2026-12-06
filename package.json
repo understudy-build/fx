@@ -1,6 +1,6 @@
 {
   "name": "@understudy-build/fx",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A typed effect system for TypeScript, with two-way schemas, services, layers and immutable domain values.",
   "keywords": [
     "effect",
