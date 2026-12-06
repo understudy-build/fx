@@ -133,13 +133,14 @@
     "typecheck": "tsrs --noEmit && tsrs -p test-dts --noEmit",
     "test": "vitest run",
     "bench": "vitest bench --run",
+    "test:docs": "node ./scripts/check-docs.mjs",
     "test:package": "node ./scripts/check-runtime-package.mjs && node ./scripts/check-service-identity-declarations.mjs",
     "lint": "oxlint --type-aware && knip",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "bench:bundle": "pnpm build && node ./scripts/bench-bundle.mjs",
     "bench:types": "node ./scripts/bench-types.mjs",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:package"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:docs && pnpm test && pnpm build && pnpm test:package"
   },
   "dependencies": {
     "@standard-schema/spec": "^1.1.0"
