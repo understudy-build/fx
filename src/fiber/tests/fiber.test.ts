@@ -4,6 +4,7 @@ import { Exit } from "../../exit/index.ts"
 import { Fx } from "../../fx/index.ts"
 import { Log } from "../../log/index.ts"
 import { Provide } from "../../provide/index.ts"
+import { Service } from "../../service/index.ts"
 import { Fiber } from "../index.ts"
 
 const delay = (ms: number): Promise<void> =>
@@ -168,5 +169,23 @@ describe("Fiber", () => {
     expect(events.find((event) => event.message === "child")).toMatchObject({
       fields: { requestId: "req-1" },
     })
+  })
+
+  it("propagates service requirements through fork and forkDetached", async () => {
+    const Greeting = Service.tag<string>()("ForkGreeting")
+    const readGreeting = Fx.gen(function* () {
+      yield* Fx.yieldNow()
+      return yield* Greeting
+    })
+
+    const program = Fx.gen(function* () {
+      const child = yield* Fx.fork(readGreeting)
+      const detached = yield* Fx.forkDetached(readGreeting)
+      return [yield* Fiber.join(child), yield* Fiber.join(detached)] as const
+    })
+
+    const exit = await Fx.runPromise(Provide.service(Greeting, "hello")(program))
+
+    expect(exit).toEqual(Exit.ok(["hello", "hello"]))
   })
 })

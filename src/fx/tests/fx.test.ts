@@ -1123,4 +1123,59 @@ describe("Fx.gen with parameters", () => {
     })
     expectTypeOf(zeroArg).toMatchTypeOf<Fx.Fx<number>>()
   })
+
+  it("returns a factory for default, optional, and rest parameters", () => {
+    const withDefault = Fx.gen(function* (limit = 10) {
+      return yield* Result.ok(limit)
+    })
+    const withDefaultBeforeRequired = Fx.gen(function* (prefix = "item", id: number) {
+      return yield* Result.ok(`${prefix}-${id}`)
+    })
+    const withOptional = Fx.gen(function* (limit?: number) {
+      return yield* Result.ok(limit ?? 5)
+    })
+    const withRest = Fx.gen(function* (...ids: ReadonlyArray<string>) {
+      return yield* Result.ok(ids.join(","))
+    })
+    const withDestructuredDefault = Fx.gen(function* ({ limit = 10 }: { readonly limit?: number } = {}) {
+      return yield* Result.ok(limit)
+    })
+    const withNamedOperation = Fx.gen("items.list")(function* (limit = 10) {
+      return yield* Result.ok(limit)
+    })
+    const withOperation = Fx.gen<[limit?: number]>({
+      operation: "items.list",
+      fields: (limit = 10) => ({ limit }),
+    })(function* (limit = 10) {
+      return yield* Result.ok(limit)
+    })
+    const zeroArgWithComment = Fx.gen(function* (/* no params */) {
+      return yield* Result.ok(99)
+    })
+
+    expectTypeOf(withDefault).toEqualTypeOf<(limit?: number) => Fx.Fx<number>>()
+    expectTypeOf(withDefaultBeforeRequired).toEqualTypeOf<(prefix: string | undefined, id: number) => Fx.Fx<string>>()
+    expectTypeOf(withOptional).toEqualTypeOf<(limit?: number) => Fx.Fx<number>>()
+    expectTypeOf(withRest).toEqualTypeOf<(...ids: ReadonlyArray<string>) => Fx.Fx<string>>()
+    expectTypeOf(withDestructuredDefault).toEqualTypeOf<(options?: { readonly limit?: number }) => Fx.Fx<number>>()
+    expectTypeOf(withNamedOperation).toEqualTypeOf<(limit?: number) => Fx.Fx<number>>()
+    expectTypeOf(withOperation).toEqualTypeOf<(limit?: number) => Fx.Fx<number>>()
+    expectTypeOf(zeroArgWithComment).toEqualTypeOf<Fx.Fx<number>>()
+
+    expect(Fx.runSync(withDefault())).toEqual(Exit.ok(10))
+    expect(Fx.runSync(withDefault(25))).toEqual(Exit.ok(25))
+    expect(Fx.runSync(withDefaultBeforeRequired(undefined, 7))).toEqual(Exit.ok("item-7"))
+    expect(Fx.runSync(withDefaultBeforeRequired("doc", 7))).toEqual(Exit.ok("doc-7"))
+    expect(Fx.runSync(withOptional())).toEqual(Exit.ok(5))
+    expect(Fx.runSync(withOptional(12))).toEqual(Exit.ok(12))
+    expect(Fx.runSync(withRest())).toEqual(Exit.ok(""))
+    expect(Fx.runSync(withRest("a", "b"))).toEqual(Exit.ok("a,b"))
+    expect(Fx.runSync(withDestructuredDefault())).toEqual(Exit.ok(10))
+    expect(Fx.runSync(withDestructuredDefault({ limit: 4 }))).toEqual(Exit.ok(4))
+    expect(Fx.runSync(withNamedOperation())).toEqual(Exit.ok(10))
+    expect(Fx.runSync(withNamedOperation(15))).toEqual(Exit.ok(15))
+    expect(Fx.runSync(withOperation())).toEqual(Exit.ok(10))
+    expect(Fx.runSync(withOperation(30))).toEqual(Exit.ok(30))
+    expect(Fx.runSync(zeroArgWithComment)).toEqual(Exit.ok(99))
+  })
 })

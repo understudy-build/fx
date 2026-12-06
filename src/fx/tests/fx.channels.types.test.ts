@@ -1,9 +1,10 @@
 import { expectTypeOf, it } from "vitest"
 
+import type { Fiber } from "../../fiber/index.ts"
 import type { Option } from "../../option/index.ts"
 import type { Result } from "../../result/index.ts"
 import { Service } from "../../service/index.ts"
-import type { Fx } from "../index.ts"
+import { Fx } from "../index.ts"
 
 it("infers channels from protocol implementers and keeps Fx covariant", () => {
   const T = Service.tag<{ readonly x: 1 }>()("ChannelsToken")
@@ -23,4 +24,26 @@ it("infers channels from protocol implementers and keeps Fx covariant", () => {
     return [widened, narrowed, infallible]
   }
   void _variance
+})
+
+it("propagates service requirements through Fx.fork and Fx.forkDetached", () => {
+  const Db = Service.tag<{ readonly query: () => string }>()("ForkDb")
+  const child = Fx.gen(function* () {
+    const db = yield* Db
+    return db.query()
+  })
+
+  const forked = Fx.fork(child)
+  const detached = Fx.forkDetached(child)
+
+  expectTypeOf(forked).toEqualTypeOf<Fx.Fx<Fiber.Fiber<string, never>, never, "ForkDb">>()
+  expectTypeOf(detached).toEqualTypeOf<Fx.Fx<Fiber.Fiber<string, never>, never, "ForkDb">>()
+
+  const _rejectUnprovided = () => {
+    // @ts-expect-error forked effect still requires ForkDb
+    void Fx.runPromise(forked)
+    // @ts-expect-error detached forked effect still requires ForkDb
+    void Fx.runPromise(detached)
+  }
+  void _rejectUnprovided
 })

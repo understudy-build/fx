@@ -7,7 +7,7 @@ import type { Exit } from "../exit/exit.ts"
 import { Tag as ScopeTag } from "../scope/scope.ts"
 import type { Key as ScopeKey } from "../scope/scope.ts"
 import { makeFx, void_ } from "./fx.make.ts"
-import { runLifecycle, uninterruptible } from "./fx.runtime.ts"
+import { getRuntimeState, runLifecycle, uninterruptible } from "./fx.runtime.ts"
 import type { Fx } from "./fx.types.ts"
 
 /* oxlint-disable no-unsafe-type-assertion, no-unnecessary-type-assertion -- Lifecycle constructors preserve erased Fx channels across the runtime instruction boundary. */
@@ -52,8 +52,10 @@ export function acquireUseRelease<Resource, EAcquire, RAcquire, A, EUse, RUse, R
     let acquired = false
     let resource!: Resource
     const useEffect = makeFx<A, EAcquire | EUse, RAcquire | RUse>(function* () {
-      resource = yield* acquire
+      resource = yield* uninterruptible(acquire)
       acquired = true
+      // Observe any interruption requested while acquisition was masked before entering `use`.
+      yield* getRuntimeState()
       return yield* options.use(resource)
     })
     return yield* makeEnsuring(useEffect, (exit) =>

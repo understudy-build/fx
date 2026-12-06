@@ -319,7 +319,7 @@ describe("Fx resource lifecycle", () => {
     expect(releasedWith).toEqual(result)
   })
 
-  it("does not release when acquisition defects or is interrupted", async () => {
+  it("does not release when acquisition defects", () => {
     const acquireDefect = new Error("acquire defect")
     const releaseAfterDefect = vi.fn<(resource: never, exit: Exit.Exit<never, never>) => Fx.Fx<void>>(() => {
       throw new Error("release must not run")
@@ -338,37 +338,71 @@ describe("Fx resource lifecycle", () => {
       ),
     )
 
-    let signalAcquiring: () => void = () => {}
-    const acquiring = new Promise<void>((resolve) => {
-      signalAcquiring = resolve
+    expect(defectResult).toEqual(Exit.defect(acquireDefect))
+    expect(releaseAfterDefect).not.toHaveBeenCalled()
+  })
+
+  it("finishes acquisition and releases without running use when interrupted while acquiring", async () => {
+    type Connection = { readonly id: number }
+    const connecting = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<Connection>()
+    const use = vi.fn<(resource: Connection) => Fx.Fx<never>>(() => {
+      throw new Error("use must not run")
     })
-    const releaseAfterInterruption = vi.fn<
-      (resource: { readonly id: number }, exit: Exit.Exit<never, never>) => Fx.Fx<void>
-    >(() => {
-      throw new Error("release must not run")
-    })
-    const interruptedEffect = Fx.acquireUseRelease(
-      Fx.gen(function* () {
-        signalAcquiring()
-        yield* Fx.yieldNow()
-        return { id: 1 }
+    const released: Array<{ readonly resource: Connection; readonly exit: Exit.Exit<never, never> }> = []
+
+    const effect = Fx.acquireUseRelease(
+      Fx.promise(() => {
+        connecting.resolve()
+        return finish.promise
       }),
       {
-        use: (): Fx.Fx<never> => {
-          throw new Error("use must not run")
-        },
-        release: releaseAfterInterruption,
+        use,
+        release: (resource, exit) => Fx.sync(() => void released.push({ resource, exit })),
       },
     )
 
-    const fiber = Fx.runFork(interruptedEffect)
-    await acquiring
-    const interruptedResult = await fiber.interrupt()
+    const fiber = Fx.runFork(effect)
+    await connecting.promise
+    const interrupted = fiber.interrupt()
+    finish.resolve({ id: 1 })
+    const result = await interrupted
 
-    expect(defectResult).toEqual(Exit.defect(acquireDefect))
-    expect(releaseAfterDefect).not.toHaveBeenCalled()
-    expect(interruptedResult._tag).toBe("Interrupted")
-    expect(releaseAfterInterruption).not.toHaveBeenCalled()
+    expect(result).toEqual(Exit.interrupted(fiber.id))
+    expect(use).not.toHaveBeenCalled()
+    expect(released).toEqual([{ resource: { id: 1 }, exit: result }])
+  })
+
+  it("does not release when interrupted acquisition fails", async () => {
+    const connecting = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<never>()
+    const use = vi.fn<() => Fx.Fx<never>>(() => {
+      throw new Error("use must not run")
+    })
+    const release = vi.fn<() => Fx.Fx<void>>(() => {
+      throw new Error("release must not run")
+    })
+
+    const effect = Fx.acquireUseRelease(
+      Fx.tryPromise({
+        try: () => {
+          connecting.resolve()
+          return finish.promise
+        },
+        catch: () => "refused" as const,
+      }),
+      { use, release },
+    )
+
+    const fiber = Fx.runFork(effect)
+    await connecting.promise
+    const interrupted = fiber.interrupt()
+    finish.reject(new Error("connection refused"))
+    const result = await interrupted
+
+    expect(result).toEqual(Exit.interrupted(fiber.id))
+    expect(use).not.toHaveBeenCalled()
+    expect(release).not.toHaveBeenCalled()
   })
 
   it("reports cleanup failures as deterministic finalization defects", async () => {

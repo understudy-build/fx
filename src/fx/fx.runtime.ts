@@ -392,8 +392,8 @@ export const replayExit = <A, E>(exit: Exit<A, E>): Fx<A, E> =>
     exit,
   })
 
-export const forkFiber = <A, E, R>(fx: Fx<A, E, R>, detached: boolean): Fx<RuntimeFiber<A, E>> =>
-  instructionFx<RuntimeFiber<A, E>, never>({
+export const forkFiber = <A, E, R>(fx: Fx<A, E, R>, detached: boolean): Fx<RuntimeFiber<A, E>, never, R> =>
+  instructionFx<RuntimeFiber<A, E>, never, R>({
     _tag: "ForkFiber",
     fx: fx as Fx<A, E, unknown>,
     detached,
